@@ -1,0 +1,1218 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>美杜莎畫廊 Mobile — 修正黑屏版</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: rgba(15, 23, 42, 0.88);
+      --border: rgba(148, 163, 184, 0.28);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --danger: #f87171;
+      --ok: #34d399;
+      --warn: #fbbf24;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
+      touch-action: none;
+    }
+
+    #game-wrap {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      touch-action: none;
+    }
+
+    canvas.layer {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+    }
+
+    #scene-canvas { z-index: 1; }
+    #overlay-canvas { z-index: 2; pointer-events: none; }
+
+    #webcam-preview {
+      position: fixed;
+      right: 12px;
+      bottom: 12px;
+      width: 112px;
+      height: 84px;
+      object-fit: cover;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #020617;
+      transform: scaleX(-1);
+      z-index: 5;
+      opacity: 0.9;
+    }
+
+    #webcam-preview.hidden { display: none; }
+
+    #hud-top {
+      position: fixed;
+      top: 10px;
+      left: 10px;
+      right: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 4;
+      pointer-events: none;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 8px 12px;
+      backdrop-filter: blur(8px);
+      pointer-events: auto;
+    }
+
+    .row-between {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+    }
+
+    .bar-track {
+      margin-top: 5px;
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(51, 65, 85, 0.85);
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #34d399, #fbbf24, #ef4444);
+      transition: width 60ms linear;
+    }
+
+    .status-chips {
+      margin-top: 6px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-size: 11px;
+    }
+
+    .chip {
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(30, 41, 59, 0.95);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      color: var(--muted);
+    }
+
+    .chip.active {
+      color: #06281e;
+      background: var(--ok);
+      border-color: transparent;
+      font-weight: 700;
+    }
+
+    .controls-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+    }
+
+    button, select {
+      background: rgba(30, 41, 59, 0.95);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 9px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+
+    button.primary {
+      background: rgba(14, 165, 233, 0.28);
+      border-color: var(--accent);
+    }
+
+    #joystick-zone {
+      position: fixed;
+      left: 20px;
+      bottom: 24px;
+      width: 124px;
+      height: 124px;
+      border-radius: 50%;
+      background: rgba(15, 23, 42, 0.65);
+      border: 1.5px solid rgba(148, 163, 184, 0.4);
+      z-index: 6;
+      touch-action: none;
+    }
+
+    #joystick-knob {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 48px;
+      height: 48px;
+      margin-left: -24px;
+      margin-top: -24px;
+      border-radius: 50%;
+      background: rgba(56, 189, 248, 0.85);
+      border: 2px solid #e0f2fe;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+      pointer-events: none;
+    }
+
+    #action-cluster {
+      position: fixed;
+      right: 12px;
+      bottom: 108px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 6;
+    }
+
+    #prompt-banner {
+      position: fixed;
+      top: 126px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 7;
+      padding: 7px 14px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.94);
+      border: 1px solid var(--accent);
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      display: none;
+      pointer-events: none;
+    }
+
+    #prompt-banner.warning { border-color: var(--warn); color: #fde68a; }
+    #prompt-banner.critical { border-color: var(--danger); color: #fecaca; }
+
+    #end-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 12;
+      background: rgba(2, 6, 23, 0.78);
+      display: none;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #end-modal.show { display: flex; }
+
+    .modal-card {
+      width: min(360px, 88vw);
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      text-align: center;
+    }
+
+    #calibration-layer {
+      position: fixed;
+      inset: 0;
+      z-index: 15;
+      background: rgba(2, 6, 23, 0.93);
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #calibration-layer.show { display: flex; }
+
+    #cal-target {
+      position: fixed;
+      width: 26px;
+      height: 26px;
+      margin-left: -13px;
+      margin-top: -13px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 0 8px rgba(56, 189, 248, 0.25);
+    }
+  </style>
+</head>
+<body>
+  <div id="game-wrap">
+    <canvas id="scene-canvas" class="layer"></canvas>
+    <canvas id="overlay-canvas" class="layer"></canvas>
+    <video id="webcam-preview" class="hidden" playsinline muted></video>
+
+    <div id="hud-top">
+      <div class="card">
+        <div class="row-between">
+          <strong>石化值 Petrification</strong>
+          <span id="petrification-text">0% (safe)</span>
+        </div>
+        <div class="bar-track">
+          <div id="petrification-bar" class="bar-fill"></div>
+        </div>
+        <div class="status-chips">
+          <span id="rune-chip" class="chip">符石：未充能</span>
+          <span id="door-chip" class="chip">出口石門：鎖定</span>
+          <span id="source-chip" class="chip">視線：觸控／滑鼠</span>
+        </div>
+      </div>
+
+      <div class="card controls-row">
+        <select id="comfort-select" aria-label="防暈眩舒適度">
+          <option value="low">舒適度：低</option>
+          <option value="medium" selected>舒適度：中</option>
+          <option value="high">舒適度：高</option>
+        </select>
+        <button id="btn-toggle-cam" class="primary">開啟前置鏡頭</button>
+        <button id="btn-calibrate">5 點校準</button>
+        <button id="btn-debug">Debug：開</button>
+      </div>
+    </div>
+
+    <div id="prompt-banner"></div>
+
+    <div id="joystick-zone" aria-label="移動搖桿">
+      <div id="joystick-knob"></div>
+    </div>
+
+    <div id="action-cluster">
+      <button id="btn-recenter">回正視線</button>
+      <button id="btn-restart">重試</button>
+    </div>
+
+    <div id="end-modal">
+      <div class="modal-card">
+        <h2 id="end-title">關卡結束</h2>
+        <p id="end-desc" style="color: var(--muted); font-size: 13px; line-height: 1.6;"></p>
+        <button id="btn-modal-restart" class="primary">再玩一次</button>
+      </div>
+    </div>
+
+    <div id="calibration-layer">
+      <div style="text-align: center; max-width: 320px; padding: 14px;">
+        <h3 style="margin: 0 0 8px;">手機 5 點快速校準</h3>
+        <p id="cal-step-text" style="color: var(--muted); font-size: 13px; margin: 0 0 12px;">
+          請注視藍色光點...
+        </p>
+        <button id="btn-cal-cancel">取消校準</button>
+      </div>
+      <div id="cal-target"></div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+      const lerp = (a, b, t) => a + (b - a) * t;
+
+      function getViewportSize(canvas) {
+        const dpr = clamp(window.devicePixelRatio || 1, 1, 3);
+        const cssW = Math.max(canvas.clientWidth || 0, window.innerWidth || 0, 360);
+        const cssH = Math.max(canvas.clientHeight || 0, window.innerHeight || 0, 640);
+        const w = Math.round(cssW * dpr);
+        const h = Math.round(cssH * dpr);
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+        }
+        return { w, h, dpr };
+      }
+
+      const COMFORT_PRESETS = {
+        low: { eyeTurnMultiplier: 1.0, maxYawSpeed: 1.25, maxPitchSpeed: 0.85, deadZoneRadius: 0.14, smoothingStrength: 0.4, showComfortFrame: false, comfortFrameOpacity: 0, fovDegrees: 84 },
+        medium: { eyeTurnMultiplier: 0.8, maxYawSpeed: 0.88, maxPitchSpeed: 0.6, deadZoneRadius: 0.2, smoothingStrength: 0.65, showComfortFrame: true, comfortFrameOpacity: 0.22, fovDegrees: 78 },
+        high: { eyeTurnMultiplier: 0.55, maxYawSpeed: 0.6, maxPitchSpeed: 0.42, deadZoneRadius: 0.26, smoothingStrength: 0.82, showComfortFrame: true, comfortFrameOpacity: 0.34, fovDegrees: 74 },
+      };
+
+      class AdaptiveGazeFilter {
+        constructor(minAlpha = 0.08, maxAlpha = 0.45, saccadeThreshold = 0.18) {
+          this.minAlpha = minAlpha;
+          this.maxAlpha = maxAlpha;
+          this.saccadeThreshold = saccadeThreshold;
+          this.state = null;
+        }
+        configure(minAlpha, maxAlpha, saccadeThreshold) {
+          this.minAlpha = minAlpha;
+          this.maxAlpha = maxAlpha;
+          this.saccadeThreshold = saccadeThreshold;
+        }
+        reset(pt = { x: 0, y: 0 }) {
+          this.state = { x: pt.x, y: pt.y };
+        }
+        step(raw) {
+          if (!this.state) {
+            this.state = { x: raw.x, y: raw.y };
+            return { ...this.state };
+          }
+          const dist = Math.hypot(raw.x - this.state.x, raw.y - this.state.y);
+          const t = clamp(dist / Math.max(1e-4, this.saccadeThreshold), 0, 1);
+          const alpha = lerp(this.minAlpha, this.maxAlpha, t);
+          this.state.x = lerp(this.state.x, raw.x, alpha);
+          this.state.y = lerp(this.state.y, raw.y, alpha);
+          return { ...this.state };
+        }
+      }
+
+      class GazeCalibrator {
+        constructor(key = 'medusa_mobile_cal_v1') {
+          this.key = key;
+          this.offset = { x: 0, y: 0 };
+          this.calibrated = false;
+          this.load();
+        }
+        fit(pairs) {
+          if (!pairs.length) return;
+          let sx = 0, sy = 0;
+          for (const p of pairs) {
+            sx += p.target.x - p.raw.x;
+            sy += p.target.y - p.raw.y;
+          }
+          this.offset = { x: sx / pairs.length, y: sy / pairs.length };
+          this.calibrated = true;
+          this.save();
+        }
+        predict(raw) {
+          if (!this.calibrated) return { x: clamp(raw.x, -1, 1), y: clamp(raw.y, -1, 1) };
+          return { x: clamp(raw.x + this.offset.x, -1, 1), y: clamp(raw.y + this.offset.y, -1, 1) };
+        }
+        save() {
+          try { localStorage.setItem(this.key, JSON.stringify({ calibrated: this.calibrated, offset: this.offset })); } catch {}
+        }
+        load() {
+          try {
+            const raw = localStorage.getItem(this.key);
+            if (!raw) return;
+            const d = JSON.parse(raw);
+            if (d && typeof d.calibrated === 'boolean' && d.offset) {
+              this.calibrated = d.calibrated;
+              this.offset = { x: Number(d.offset.x) || 0, y: Number(d.offset.y) || 0 };
+            }
+          } catch {}
+        }
+      }
+
+      class FirstPersonGazeController {
+        constructor(cfg) {
+          this.cfg = { ...cfg };
+          this.filter = new AdaptiveGazeFilter(cfg.minAlpha, cfg.maxAlpha, cfg.saccadeThreshold);
+          this.filtered = { x: 0, y: 0 };
+        }
+        updateConfig(partial) {
+          this.cfg = { ...this.cfg, ...partial };
+          this.filter.configure(this.cfg.minAlpha, this.cfg.maxAlpha, this.cfg.saccadeThreshold);
+        }
+        reset() {
+          this.filtered = { x: 0, y: 0 };
+          this.filter.reset({ x: 0, y: 0 });
+        }
+        step(dtSec, rawPoint, faceDetected) {
+          if (faceDetected) this.filtered = this.filter.step(rawPoint);
+          const r = Math.hypot(this.filtered.x, this.filtered.y);
+          let yawSpeed = 0;
+          let pitchSpeed = 0;
+          if (r > this.cfg.deadZoneRadius) {
+            const norm = clamp((r - this.cfg.deadZoneRadius) / Math.max(1e-4, 1 - this.cfg.deadZoneRadius), 0, 1);
+            const mag = Math.pow(norm, 1.5);
+            const dx = this.filtered.x / Math.max(1e-5, r);
+            const dy = this.filtered.y / Math.max(1e-5, r);
+            yawSpeed = -dx * mag * this.cfg.maxYawSpeed * this.cfg.eyeTurnMultiplier;
+            pitchSpeed = -dy * mag * this.cfg.maxPitchSpeed * this.cfg.eyeTurnMultiplier;
+          }
+          return { rawPoint: { ...rawPoint }, filteredPoint: { ...this.filtered }, turnVelocity: { yawSpeed, pitchSpeed } };
+        }
+      }
+
+      class MobileCameraGazeTracker {
+        constructor(videoEl) {
+          this.videoEl = videoEl;
+          this.active = false;
+          this.stream = null;
+          this.detector = null;
+          this.rawPoint = { x: 0, y: 0 };
+          this.faceDetected = false;
+          this.statusNote = '觸控／滑鼠';
+        }
+        async toggle() {
+          if (this.active) {
+            this.stop();
+            return { ok: false, note: '觸控／滑鼠' };
+          }
+          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            return { ok: false, note: '無鏡頭 API（觸控模式）' };
+          }
+          try {
+            this.stream = await navigator.mediaDevices.getUserMedia({
+              video: { facingMode: { ideal: 'user' }, width: { ideal: 640 }, height: { ideal: 480 } },
+              audio: false,
+            });
+            this.videoEl.srcObject = this.stream;
+            this.videoEl.classList.remove('hidden');
+            await this.videoEl.play();
+            this.active = true;
+            this.faceDetected = true;
+            if ('FaceDetector' in window) {
+              try {
+                this.detector = new window.FaceDetector({ fastMode: true, maxDetectedFaces: 1 });
+                this.statusNote = '前置鏡頭（FaceDetector）';
+              } catch {
+                this.detector = null;
+                this.statusNote = '前置鏡頭（預覽模式）';
+              }
+            } else {
+              this.detector = null;
+              this.statusNote = '前置鏡頭（預覽模式）';
+            }
+            return { ok: true, note: this.statusNote };
+          } catch {
+            this.stop();
+            return { ok: false, note: '鏡頭權限未開（觸控模式）' };
+          }
+        }
+        stop() {
+          this.active = false;
+          this.faceDetected = false;
+          this.videoEl.classList.add('hidden');
+          if (this.stream) {
+            for (const tr of this.stream.getTracks()) tr.stop();
+            this.stream = null;
+          }
+        }
+        async poll() {
+          if (!this.active || this.videoEl.readyState < 2 || !this.detector) return;
+          try {
+            const faces = await this.detector.detect(this.videoEl);
+            if (faces && faces.length > 0) {
+              const box = faces[0].boundingBox;
+              const vw = this.videoEl.videoWidth || 640;
+              const vh = this.videoEl.videoHeight || 480;
+              const nx = ((box.x + box.width * 0.5) / vw) * 2 - 1;
+              const ny = ((box.y + box.height * 0.5) / vh) * 2 - 1;
+              this.rawPoint = { x: clamp(-nx * 1.5, -1, 1), y: clamp(ny * 1.5, -1, 1) };
+              this.faceDetected = true;
+            } else {
+              this.faceDetected = false;
+            }
+          } catch {}
+        }
+      }
+
+      function projectToCam(worldPos, cam, yaw, pitch) {
+        let x = worldPos.x - cam.x;
+        let y = worldPos.y - cam.y;
+        let z = worldPos.z - cam.z;
+        const cy = Math.cos(-yaw), sy = Math.sin(-yaw);
+        const rx = x * cy - z * sy;
+        const rz = x * sy + z * cy;
+        x = rx; z = rz;
+
+        const cp = Math.cos(pitch), sp = Math.sin(pitch);
+        const ry = y * cp - z * sp;
+        const fz = y * sp + z * cp;
+        y = ry; z = fz;
+
+        return { x, y, z, forwardDepth: -z, distance: Math.hypot(x, y, z) };
+      }
+
+      function projectToScreen(worldPos, cam, yaw, pitch, fovDeg, aspect) {
+        const v = projectToCam(worldPos, cam, yaw, pitch);
+        if (v.forwardDepth <= 0.15) {
+          return { isWithinMargin: false, ndc: { x: 0, y: 0 }, distance: v.distance };
+        }
+        const tanHalf = Math.tan(((fovDeg * Math.PI) / 180) * 0.5);
+        const ndcX = v.x / (v.forwardDepth * tanHalf * Math.max(0.5, aspect));
+        const ndcY = -v.y / (v.forwardDepth * tanHalf);
+        return {
+          isWithinMargin: Math.abs(ndcX) <= 1.08 && Math.abs(ndcY) <= 1.08,
+          ndc: { x: clamp(ndcX, -1, 1), y: clamp(ndcY, -1, 1) },
+          distance: v.distance,
+        };
+      }
+
+      class GazeTargetTracker {
+        constructor(cfg, onComplete) {
+          this.cfg = { ...cfg };
+          this.onComplete = onComplete;
+          this.elapsedMs = 0;
+          this.graceMs = 0;
+          this.completed = false;
+        }
+        reset() {
+          this.elapsedMs = 0;
+          this.graceMs = 0;
+          this.completed = false;
+        }
+        update(dtMs, gazePoint) {
+          const dist = Math.hypot(gazePoint.x - this.cfg.screenPos.x, gazePoint.y - this.cfg.screenPos.y);
+          const inside = dist <= this.cfg.hitRadius;
+          if (!this.completed) {
+            if (inside) {
+              this.graceMs = 0;
+              this.elapsedMs = Math.min(this.cfg.dwellDurationMs, this.elapsedMs + dtMs);
+              if (this.elapsedMs >= this.cfg.dwellDurationMs) {
+                this.completed = true;
+                this.onComplete?.(this.cfg.id);
+              }
+            } else if (this.elapsedMs > 0) {
+              this.graceMs += dtMs;
+              if (this.graceMs >= this.cfg.leaveGraceMs) {
+                this.elapsedMs = 0;
+                this.graceMs = 0;
+              }
+            }
+          }
+          return {
+            id: this.cfg.id,
+            dwellProgress: clamp(this.elapsedMs / Math.max(1, this.cfg.dwellDurationMs), 0, 1),
+            completed: this.completed,
+          };
+        }
+      }
+
+      class MedusaHazardSystem {
+        constructor(cfg = {}) {
+          this.maxPetrification = cfg.maxPetrification ?? 100;
+          this.maxGainPerSec = cfg.maxGainPerSec ?? 34;
+          this.decayDelayMs = cfg.decayDelayMs ?? 600;
+          this.decayPerSec = cfg.decayPerSec ?? 18;
+          this.reset();
+        }
+        reset() {
+          this.petrification = 0;
+          this.timeSinceThreatMs = 0;
+          this.stage = 'safe';
+        }
+        update(dtMs, gazePoint, paintings) {
+          const dtSec = Math.max(0, dtMs) / 1000;
+          let totalGain = 0;
+          let strongestId = null;
+          let bestLevel = 0;
+          const map = {};
+
+          for (const p of paintings) {
+            const dist = Math.hypot(gazePoint.x - p.screenPos.x, gazePoint.y - p.screenPos.y);
+            const active = Boolean(p.active) && dist <= p.hazardRadius;
+            let level = 0;
+            if (active) {
+              level = Math.pow(clamp(1 - dist / p.hazardRadius, 0, 1), 1.4);
+              totalGain += level * this.maxGainPerSec * (p.threatMultiplier ?? 1);
+              if (level > bestLevel) {
+                bestLevel = level;
+                strongestId = p.id;
+              }
+            }
+            map[p.id] = { id: p.id, threatLevel: level };
+          }
+
+          if (totalGain > 0) {
+            this.timeSinceThreatMs = 0;
+            this.petrification = clamp(this.petrification + totalGain * dtSec, 0, this.maxPetrification);
+          } else {
+            this.timeSinceThreatMs += dtMs;
+            if (this.timeSinceThreatMs >= this.decayDelayMs && this.petrification > 0) {
+              this.petrification = clamp(this.petrification - this.decayPerSec * dtSec, 0, this.maxPetrification);
+            }
+          }
+
+          this.stage = this.petrification >= this.maxPetrification
+            ? 'petrified'
+            : this.petrification >= 75
+              ? 'danger'
+              : this.petrification >= 40
+                ? 'caution'
+                : 'safe';
+
+          return {
+            petrification: this.petrification,
+            petrificationRatio: this.petrification / this.maxPetrification,
+            stage: this.stage,
+            isPetrified: this.petrification >= this.maxPetrification,
+            strongestPaintingId: strongestId,
+            paintings: map,
+          };
+        }
+      }
+
+      class SimpleAudio {
+        constructor() { this.ctx = null; }
+        beep(freq = 330, dur = 0.16, vol = 0.08) {
+          try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!this.ctx && AudioCtx) this.ctx = new AudioCtx();
+            if (!this.ctx) return;
+            if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+            const now = this.ctx.currentTime;
+            const osc = this.ctx.createOscillator();
+            const g = this.ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now);
+            g.gain.setValueAtTime(0.001, now);
+            g.gain.exponentialRampToValueAtTime(vol, now + 0.02);
+            g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+            osc.connect(g);
+            g.connect(this.ctx.destination);
+            osc.start(now);
+            osc.stop(now + dur + 0.02);
+          } catch {}
+        }
+      }
+
+      const LEVEL_1 = {
+        spawn: { x: 0, y: 1.65, z: 0, yaw: 0, pitch: 0 },
+        walls: [
+          { x1: -2.5, z1: 3, x2: -2.5, z2: -36, h: 4 },
+          { x1: 2.5, z1: 3, x2: 2.5, z2: -22, h: 4 },
+          { x1: 2.5, z1: -18, x2: 2.5, z2: -36, h: 4 },
+          { x1: 2.5, z1: -18, x2: 6.5, z2: -18, h: 3.6 },
+          { x1: 2.5, z1: -22, x2: 6.5, z2: -22, h: 3.6 },
+          { x1: 6.5, z1: -18, x2: 6.5, z2: -22, h: 3.6 },
+          { x1: -2.5, z1: -36, x2: 2.5, z2: -36, h: 4.5 },
+        ],
+        paintings: [
+          { id: 'p0', pos: { x: -2.42, y: 1.7, z: -6.5 }, hazardRadius: 0.24, threatMultiplier: 0.9, maxDistance: 12 },
+          { id: 'p1', pos: { x: -2.42, y: 1.75, z: -13 }, hazardRadius: 0.25, threatMultiplier: 1.0, maxDistance: 12 },
+          { id: 'p2', pos: { x: 2.42, y: 1.75, z: -17 }, hazardRadius: 0.25, threatMultiplier: 1.0, maxDistance: 12 },
+          { id: 'p3', pos: { x: 6.4, y: 2.1, z: -20 }, hazardRadius: 0.26, threatMultiplier: 1.15, maxDistance: 10 },
+          { id: 'p4', pos: { x: -2.42, y: 1.75, z: -25 }, hazardRadius: 0.25, threatMultiplier: 1.1, maxDistance: 12 },
+          { id: 'p5', pos: { x: 2.42, y: 1.8, z: -32 }, hazardRadius: 0.25, threatMultiplier: 1.15, maxDistance: 11 },
+        ],
+        interactables: [
+          { id: 'key_rune_01', kind: 'key_rune', label: '迴廊符石', pos: { x: 5.3, y: 1.35, z: -20 }, hitRadius: 0.18, dwellDurationMs: 1200, leaveGraceMs: 400, maxDistance: 6.5 },
+          { id: 'exit_seal_01', kind: 'exit_seal', label: '出口石門', pos: { x: 0, y: 1.75, z: -35.8 }, hitRadius: 0.18, dwellDurationMs: 1400, leaveGraceMs: 400, maxDistance: 8.5 },
+        ],
+      };
+
+      const sceneCanvas = document.getElementById('scene-canvas');
+      const overlayCanvas = document.getElementById('overlay-canvas');
+      const sceneCtx = sceneCanvas.getContext('2d');
+      const overlayCtx = overlayCanvas.getContext('2d');
+
+      const petrificationText = document.getElementById('petrification-text');
+      const petrificationBar = document.getElementById('petrification-bar');
+      const runeChip = document.getElementById('rune-chip');
+      const doorChip = document.getElementById('door-chip');
+      const sourceChip = document.getElementById('source-chip');
+      const promptBanner = document.getElementById('prompt-banner');
+      const endModal = document.getElementById('end-modal');
+      const endTitle = document.getElementById('end-title');
+      const endDesc = document.getElementById('end-desc');
+
+      const comfortSelect = document.getElementById('comfort-select');
+      const btnToggleCam = document.getElementById('btn-toggle-cam');
+      const btnCalibrate = document.getElementById('btn-calibrate');
+      const btnDebug = document.getElementById('btn-debug');
+      const btnRecenter = document.getElementById('btn-recenter');
+      const btnRestart = document.getElementById('btn-restart');
+      const btnModalRestart = document.getElementById('btn-modal-restart');
+
+      const joystickZone = document.getElementById('joystick-zone');
+      const joystickKnob = document.getElementById('joystick-knob');
+      const calLayer = document.getElementById('calibration-layer');
+      const calTarget = document.getElementById('cal-target');
+      const calStepText = document.getElementById('cal-step-text');
+      const btnCalCancel = document.getElementById('btn-cal-cancel');
+
+      const calibrator = new GazeCalibrator();
+      const camTracker = new MobileCameraGazeTracker(document.getElementById('webcam-preview'));
+      const hazardSystem = new MedusaHazardSystem();
+      const audio = new SimpleAudio();
+
+      let comfort = { ...COMFORT_PRESETS.medium };
+      const gazeCtrl = new FirstPersonGazeController({
+        deadZoneRadius: comfort.deadZoneRadius,
+        maxYawSpeed: comfort.maxYawSpeed,
+        maxPitchSpeed: comfort.maxPitchSpeed,
+        eyeTurnMultiplier: comfort.eyeTurnMultiplier,
+        minAlpha: 0.1,
+        maxAlpha: 0.45,
+        saccadeThreshold: 0.18,
+      });
+
+      function applyComfort(level) {
+        comfort = { ...COMFORT_PRESETS[level] };
+        const s = comfort.smoothingStrength;
+        gazeCtrl.updateConfig({
+          deadZoneRadius: comfort.deadZoneRadius,
+          maxYawSpeed: comfort.maxYawSpeed,
+          maxPitchSpeed: comfort.maxPitchSpeed,
+          eyeTurnMultiplier: comfort.eyeTurnMultiplier,
+          minAlpha: clamp(0.22 - s * 0.17, 0.04, 0.35),
+          maxAlpha: clamp(0.65 - s * 0.35, 0.2, 0.8),
+        });
+      }
+      applyComfort('medium');
+
+      let cam = { ...LEVEL_1.spawn };
+      let phase = 'exploring';
+      let keyRuneCollected = false;
+      let doorOpened = false;
+      let debugEnabled = true;
+      let pointerNorm = { x: 0, y: 0 };
+      let joyVec = { x: 0, y: 0 };
+      let joyTouchId = null;
+
+      const JOY_MAX_RADIUS = 38;
+      function updateJoystick(clientX, clientY) {
+        const rect = joystickZone.getBoundingClientRect();
+        const cx = rect.left + rect.width * 0.5;
+        const cy = rect.top + rect.height * 0.5;
+        let dx = clientX - cx;
+        let dy = clientY - cy;
+        const dist = Math.hypot(dx, dy);
+        if (dist > JOY_MAX_RADIUS) {
+          dx = (dx / dist) * JOY_MAX_RADIUS;
+          dy = (dy / dist) * JOY_MAX_RADIUS;
+        }
+        joystickKnob.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
+        joyVec = { x: dx / JOY_MAX_RADIUS, y: dy / JOY_MAX_RADIUS };
+      }
+      function resetJoystick() {
+        joyTouchId = null;
+        joyVec = { x: 0, y: 0 };
+        joystickKnob.style.transform = 'translate(0px, 0px)';
+      }
+
+      joystickZone.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        if (joyTouchId !== null) return;
+        const t = e.changedTouches[0];
+        joyTouchId = t.identifier;
+        updateJoystick(t.clientX, t.clientY);
+      }, { passive: false });
+
+      joystickZone.addEventListener('touchmove', (e) => {
+        e.preventDefault();
+        for (const t of e.changedTouches) {
+          if (t.identifier === joyTouchId) {
+            updateJoystick(t.clientX, t.clientY);
+            break;
+          }
+        }
+      }, { passive: false });
+
+      joystickZone.addEventListener('touchend', (e) => {
+        for (const t of e.changedTouches) {
+          if (t.identifier === joyTouchId) resetJoystick();
+        }
+      }, { passive: false });
+      joystickZone.addEventListener('touchcancel', resetJoystick, { passive: false });
+
+      function updatePointerFromClient(clientX, clientY) {
+        pointerNorm = {
+          x: clamp((clientX / Math.max(1, window.innerWidth)) * 2 - 1, -1, 1),
+          y: clamp((clientY / Math.max(1, window.innerHeight)) * 2 - 1, -1, 1),
+        };
+      }
+
+      window.addEventListener('mousemove', (e) => updatePointerFromClient(e.clientX, e.clientY));
+      window.addEventListener('touchmove', (e) => {
+        for (const t of e.changedTouches) {
+          if (t.identifier !== joyTouchId) {
+            updatePointerFromClient(t.clientX, t.clientY);
+            break;
+          }
+        }
+      }, { passive: true });
+
+      const trackers = new Map();
+      function initTrackers() {
+        trackers.clear();
+        for (const item of LEVEL_1.interactables) {
+          trackers.set(item.id, new GazeTargetTracker({
+            id: item.id,
+            screenPos: { x: 99, y: 99 },
+            hitRadius: item.hitRadius,
+            dwellDurationMs: item.dwellDurationMs,
+            leaveGraceMs: item.leaveGraceMs,
+          }, (id) => {
+            if (id === 'key_rune_01' && !keyRuneCollected) {
+              keyRuneCollected = true;
+              audio.beep(587, 0.2, 0.1);
+              showPrompt('符石已充能！出口石門已解鎖', 'info');
+            } else if (id === 'exit_seal_01' && keyRuneCollected && !doorOpened) {
+              doorOpened = true;
+              audio.beep(784, 0.26, 0.12);
+              phase = 'escaped_win';
+              endTitle.textContent = '成功逃離美杜莎畫廊！';
+              endDesc.textContent = `石化值維持在 ${Math.round(hazardSystem.petrification)}%，順利完成第一關。`;
+              endModal.classList.add('show');
+            }
+          }));
+        }
+      }
+      initTrackers();
+
+      let promptTimer = null;
+      function showPrompt(msg, severity = 'info') {
+        promptBanner.textContent = msg;
+        promptBanner.className = severity;
+        promptBanner.style.display = 'block';
+        clearTimeout(promptTimer);
+        promptTimer = setTimeout(() => {
+          promptBanner.style.display = 'none';
+        }, 1700);
+      }
+
+      function restartLevel() {
+        cam = { ...LEVEL_1.spawn };
+        keyRuneCollected = false;
+        doorOpened = false;
+        phase = 'exploring';
+        hazardSystem.reset();
+        gazeCtrl.reset();
+        resetJoystick();
+        initTrackers();
+        endModal.classList.remove('show');
+      }
+
+      const CAL_PTS = [
+        { x: 0, y: 0 },
+        { x: -0.5, y: -0.45 },
+        { x: 0.5, y: -0.45 },
+        { x: -0.5, y: 0.45 },
+        { x: 0.5, y: 0.45 },
+      ];
+      let calIdx = 0;
+      let calPairs = [];
+      let calTimer = null;
+
+      function startCal() {
+        calIdx = 0;
+        calPairs = [];
+        phase = 'calibrating';
+        calLayer.classList.add('show');
+        stepCal();
+      }
+      function stepCal() {
+        if (calIdx >= CAL_PTS.length) {
+          calibrator.fit(calPairs);
+          calLayer.classList.remove('show');
+          phase = 'exploring';
+          showPrompt('5 點校準完成', 'info');
+          return;
+        }
+        const pt = CAL_PTS[calIdx];
+        calTarget.style.left = `${(pt.x * 0.5 + 0.5) * 100}%`;
+        calTarget.style.top = `${(pt.y * 0.5 + 0.5) * 100}%`;
+        calStepText.textContent = `校準點 ${calIdx + 1} / ${CAL_PTS.length}：請注視藍色光點`;
+        clearTimeout(calTimer);
+        calTimer = setTimeout(() => {
+          const raw = camTracker.active ? camTracker.rawPoint : pointerNorm;
+          calPairs.push({ target: pt, raw: { ...raw } });
+          calIdx += 1;
+          stepCal();
+        }, 700);
+      }
+
+      btnCalibrate.addEventListener('click', startCal);
+      btnCalCancel.addEventListener('click', () => {
+        clearTimeout(calTimer);
+        calLayer.classList.remove('show');
+        phase = 'exploring';
+      });
+      comfortSelect.addEventListener('change', (e) => applyComfort(e.target.value));
+      btnToggleCam.addEventListener('click', async () => {
+        const res = await camTracker.toggle();
+        btnToggleCam.textContent = res.ok ? '關閉鏡頭' : '開啟前置鏡頭';
+        sourceChip.textContent = `視線：${res.note}`;
+        if (!res.ok) showPrompt(res.note, 'warning');
+      });
+      btnDebug.addEventListener('click', () => {
+        debugEnabled = !debugEnabled;
+        btnDebug.textContent = `Debug：${debugEnabled ? '開' : '關'}`;
+      });
+      btnRecenter.addEventListener('click', () => {
+        cam.pitch = 0;
+        gazeCtrl.reset();
+      });
+      btnRestart.addEventListener('click', restartLevel);
+      btnModalRestart.addEventListener('click', restartLevel);
+
+      let lastNow = performance.now();
+      let lastPoll = 0;
+      let prevStage = 'safe';
+
+      async function frame(now) {
+        const dtSec = clamp((now - lastNow) / 1000, 0.001, 0.05);
+        const dtMs = dtSec * 1000;
+        lastNow = now;
+
+        if (camTracker.active && now - lastPoll > 75) {
+          lastPoll = now;
+          await camTracker.poll();
+        }
+
+        const rawPoint = camTracker.active && camTracker.faceDetected
+          ? calibrator.predict(camTracker.rawPoint)
+          : pointerNorm;
+
+        const gazeSnap = gazeCtrl.step(dtSec, rawPoint, camTracker.active ? camTracker.faceDetected : true);
+
+        if (phase === 'exploring') {
+          const speed = 3.6;
+          const fwdX = -Math.sin(cam.yaw);
+          const fwdZ = -Math.cos(cam.yaw);
+          const rightX = Math.cos(cam.yaw);
+          const rightZ = -Math.sin(cam.yaw);
+
+          const moveForward = -joyVec.y;
+          const moveRight = joyVec.x;
+          const vx = fwdX * moveForward + rightX * moveRight;
+          const vz = fwdZ * moveForward + rightZ * moveRight;
+          const mag = Math.hypot(vx, vz);
+          if (mag > 0.05) {
+            const scale = clamp(mag, 0, 1) * speed * dtSec;
+            cam.x = clamp(cam.x + (vx / mag) * scale, -2.05, 6.0);
+            cam.z = clamp(cam.z + (vz / mag) * scale, -35.2, 2.2);
+          }
+
+          cam.yaw += gazeSnap.turnVelocity.yawSpeed * dtSec;
+          cam.pitch = clamp(cam.pitch + gazeSnap.turnVelocity.pitchSpeed * dtSec, -1.15, 1.15);
+        }
+
+        const { w, h, dpr } = getViewportSize(sceneCanvas);
+        getViewportSize(overlayCanvas);
+        const aspect = w / Math.max(1, h);
+
+        const paintingInputs = LEVEL_1.paintings.map((p) => {
+          const proj = projectToScreen(p.pos, cam, cam.yaw, cam.pitch, comfort.fovDegrees, aspect);
+          const active = proj.isWithinMargin && proj.distance <= p.maxDistance && phase === 'exploring';
+          return {
+            id: p.id,
+            screenPos: active ? proj.ndc : { x: 99, y: 99 },
+            hazardRadius: p.hazardRadius,
+            threatMultiplier: p.threatMultiplier,
+            active,
+          };
+        });
+
+        const hazard = hazardSystem.update(dtMs, gazeSnap.filteredPoint, paintingInputs);
+        if (hazard.stage !== prevStage) {
+          if (hazard.stage === 'danger') {
+            audio.beep(175, 0.22, 0.1);
+            showPrompt('危險！快把視線拉離畫作', 'critical');
+          } else if (hazard.stage === 'caution' && prevStage === 'safe') {
+            audio.beep(260, 0.14, 0.06);
+          }
+          prevStage = hazard.stage;
+        }
+
+        if (hazard.isPetrified && phase === 'exploring') {
+          phase = 'petrified_fail';
+          audio.beep(95, 0.35, 0.12);
+          endTitle.textContent = '已完全石化';
+          endDesc.textContent = '視線停留在詛咒畫作過久，按下「再玩一次」重新挑戰。';
+          endModal.classList.add('show');
+        }
+
+        const targetStates = {};
+        for (const item of LEVEL_1.interactables) {
+          const tr = trackers.get(item.id);
+          if (item.kind === 'exit_seal' && !keyRuneCollected) {
+            tr.cfg.screenPos = { x: 99, y: 99 };
+          } else {
+            const proj = projectToScreen(item.pos, cam, cam.yaw, cam.pitch, comfort.fovDegrees, aspect);
+            const active = proj.isWithinMargin && proj.distance <= item.maxDistance && phase === 'exploring';
+            tr.cfg.screenPos = active ? proj.ndc : { x: 99, y: 99 };
+          }
+          targetStates[item.id] = tr.update(dtMs, gazeSnap.filteredPoint);
+        }
+
+        // 繪製明亮清晰的走廊白箱場景
+        sceneCtx.clearRect(0, 0, w, h);
+        const ceilG = sceneCtx.createLinearGradient(0, 0, 0, h * 0.52);
+        ceilG.addColorStop(0, '#1e293b');
+        ceilG.addColorStop(1, '#334155');
+        sceneCtx.fillStyle = ceilG;
+        sceneCtx.fillRect(0, 0, w, h * 0.52);
+
+        const flrG = sceneCtx.createLinearGradient(0, h * 0.52, 0, h);
+        flrG.addColorStop(0, '#334155');
+        flrG.addColorStop(1, '#0f172a');
+        sceneCtx.fillStyle = flrG;
+        sceneCtx.fillRect(0, h * 0.52, w, h * 0.48);
+
+        const tanHalf = Math.tan(((comfort.fovDegrees * Math.PI) / 180) * 0.5);
+        const toPx2D = (vx, vy, depth) => ({
+          x: ((vx / (Math.max(0.2, depth) * tanHalf * aspect)) * 0.5 + 0.5) * w,
+          y: ((-vy / (Math.max(0.2, depth) * tanHalf)) * 0.5 + 0.5) * h,
+        });
+
+        // 地面透視導引線
+        sceneCtx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+        sceneCtx.lineWidth = 1.5 * dpr;
+        for (const gx of [-2.4, -1.2, 0, 1.2, 2.4]) {
+          const pNear = projectToCam({ x: gx, y: 0, z: cam.z - 1.2 }, cam, cam.yaw, cam.pitch);
+          const pFar = projectToCam({ x: gx, y: 0, z: cam.z - 28 }, cam, cam.yaw, cam.pitch);
+          if (pNear.forwardDepth > 0.2 && pFar.forwardDepth > 0.2) {
+            const a = toPx2D(pNear.x, pNear.y, pNear.forwardDepth);
+            const b = toPx2D(pFar.x, pFar.y, pFar.forwardDepth);
+            sceneCtx.beginPath();
+            sceneCtx.moveTo(a.x, a.y);
+            sceneCtx.lineTo(b.x, b.y);
+            sceneCtx.stroke();
+          }
+        }
+
+        // 走廊牆面
+        for (const wall of LEVEL_1.walls) {
+          const aB = projectToCam({ x: wall.x1, y: 0, z: wall.z1 }, cam, cam.yaw, cam.pitch);
+          const bB = projectToCam({ x: wall.x2, y: 0, z: wall.z2 }, cam, cam.yaw, cam.pitch);
+          const aT = projectToCam({ x: wall.x1, y: wall.h, z: wall.z1 }, cam, cam.yaw, cam.pitch);
+          const bT = projectToCam({ x: wall.x2, y: wall.h, z: wall.z2 }, cam, cam.yaw, cam.pitch);
+          if (aB.forwardDepth <= 0.2 && bB.forwardDepth <= 0.2) continue;
+          const p1 = toPx2D(aB.x, aB.y, aB.forwardDepth);
+          const p2 = toPx2D(bB.x, bB.y, bB.forwardDepth);
+          const p3 = toPx2D(bT.x, bT.y, bT.forwardDepth);
+          const p4 = toPx2D(aT.x, aT.y, aT.forwardDepth);
+          sceneCtx.beginPath();
+          sceneCtx.moveTo(p1.x, p1.y);
+          sceneCtx.lineTo(p2.x, p2.y);
+          sceneCtx.lineTo(p3.x, p3.y);
+          sceneCtx.lineTo(p4.x, p4.y);
+          sceneCtx.closePath();
+          sceneCtx.fillStyle = 'rgba(51, 65, 85, 0.85)';
+          sceneCtx.fill();
+          sceneCtx.strokeStyle = 'rgba(203, 213, 225, 0.45)';
+          sceneCtx.lineWidth = 2 * dpr;
+          sceneCtx.stroke();
+        }
+
+        // 詛咒畫作
+        for (const p of LEVEL_1.paintings) {
+          const proj = projectToScreen(p.pos, cam, cam.yaw, cam.pitch, comfort.fovDegrees, aspect);
+          if (!proj.isWithinMargin) continue;
+          const sx = (proj.ndc.x * 0.5 + 0.5) * w;
+          const sy = (proj.ndc.y * 0.5 + 0.5) * h;
+          const glow = hazard.paintings[p.id]?.threatLevel ?? 0;
+          const bw = clamp((135 / Math.max(1, proj.distance)) * dpr, 22 * dpr, 150 * dpr);
+          const bh = bw * 1.25;
+          sceneCtx.fillStyle = `rgb(${Math.round(120 + glow * 135)}, ${Math.round(45 + glow * 35)}, ${Math.round(75 - glow * 35)})`;
+          sceneCtx.fillRect(sx - bw * 0.5, sy - bh * 0.5, bw, bh);
+          sceneCtx.strokeStyle = glow > 0.05 ? '#fca5a5' : '#f8fafc';
+          sceneCtx.lineWidth = 2.5 * dpr;
+          sceneCtx.strokeRect(sx - bw * 0.5, sy - bh * 0.5, bw, bh);
+        }
+
+        // 符石與出口石門
+        for (const item of LEVEL_1.interactables) {
+          const proj = projectToScreen(item.pos, cam, cam.yaw, cam.pitch, comfort.fovDegrees, aspect);
+          if (!proj.isWithinMargin) continue;
+          const sx = (proj.ndc.x * 0.5 + 0.5) * w;
+          const sy = (proj.ndc.y * 0.5 + 0.5) * h;
+          const st = targetStates[item.id] || { dwellProgress: 0, completed: false };
+          const locked = item.kind === 'exit_seal' && !keyRuneCollected;
+          const rad = clamp((80 / Math.max(1, proj.distance)) * dpr, 16 * dpr, 85 * dpr);
+
+          sceneCtx.beginPath();
+          sceneCtx.arc(sx, sy, rad, 0, Math.PI * 2);
+          sceneCtx.fillStyle = item.kind === 'key_rune'
+            ? (st.completed ? 'rgba(52, 211, 153, 0.92)' : 'rgba(56, 189, 248, 0.9)')
+            : (doorOpened ? 'rgba(52, 211, 153, 0.92)' : locked ? 'rgba(148, 163, 184, 0.75)' : 'rgba(251, 191, 36, 0.92)');
+          sceneCtx.fill();
+          sceneCtx.strokeStyle = '#ffffff';
+          sceneCtx.lineWidth = 2.5 * dpr;
+          sceneCtx.stroke();
+
+          if (st.dwellProgress > 0 && !st.completed) {
+            sceneCtx.beginPath();
+            sceneCtx.arc(sx, sy, rad + 7 * dpr, -Math.PI * 0.5, -Math.PI * 0.5 + st.dwellProgress * Math.PI * 2);
+            sceneCtx.strokeStyle = '#34d399';
+            sceneCtx.lineWidth = 4 * dpr;
+            sceneCtx.stroke();
+          }
+
+          sceneCtx.font = `${Math.round(13 * dpr)}px sans-serif`;
+          sceneCtx.fillStyle = '#f8fafc';
+          sceneCtx.textAlign = 'center';
+          const label = item.kind === 'key_rune'
+            ? (st.completed ? '符石已啟動' : item.label)
+            : (locked ? '石門（需先充能符石）' : item.label);
+          sceneCtx.fillText(label, sx, sy - rad - 8 * dpr);
+        }
+
+        // 2D 疊加層
+        overlayCtx.clearRect(0, 0, w, h);
+        if (hazard.petrificationRatio > 0.35 || hazard.isPetrified) {
+          const alpha = hazard.isPetrified ? 0.85 : clamp(((hazard.petrificationRatio - 0.35) / 0.65) * 0.75, 0, 0.75);
+          const cx = w * 0.5, cy = h * 0.5;
+          const grad = overlayCtx.createRadialGradient(cx, cy, Math.min(w, h) * 0.28, cx, cy, Math.hypot(cx, cy));
+          grad.addColorStop(0, 'rgba(71, 85, 105, 0)');
+          grad.addColorStop(1, `rgba(71, 85, 105, ${alpha.toFixed(3)})`);
+          overlayCtx.fillStyle = grad;
+          overlayCtx.fillRect(0, 0, w, h);
+        }
+
+        if (comfort.showComfortFrame && comfort.comfortFrameOpacity > 0.005) {
+          const b = Math.round(Math.min(w, h) * 0.045);
+          overlayCtx.strokeStyle = `rgba(15, 23, 42, ${comfort.comfortFrameOpacity.toFixed(3)})`;
+          overlayCtx.lineWidth = b;
+          overlayCtx.strokeRect(b * 0.5, b * 0.5, Math.max(1, w - b), Math.max(1, h - b));
+        }
+
+        if (debugEnabled) {
+          const cx = w * 0.5, cy = h * 0.5;
+          const dzPx = comfort.deadZoneRadius * Math.min(w, h) * 0.5;
+          overlayCtx.beginPath();
+          overlayCtx.arc(cx, cy, dzPx, 0, Math.PI * 2);
+          overlayCtx.strokeStyle = 'rgba(250, 204, 21, 0.65)';
+          overlayCtx.lineWidth = 2 * dpr;
+          overlayCtx.stroke();
+
+          const fx = (gazeSnap.filteredPoint.x * 0.5 + 0.5) * w;
+          const fy = (gazeSnap.filteredPoint.y * 0.5 + 0.5) * h;
+          overlayCtx.beginPath();
+          overlayCtx.arc(fx, fy, 8 * dpr, 0, Math.PI * 2);
+          overlayCtx.fillStyle = 'rgba(52, 211, 153, 0.95)';
+          overlayCtx.fill();
+        }
+
+        const pct = Math.round(hazard.petrification);
+        petrificationText.textContent = `${pct}% (${hazard.stage})`;
+        petrificationBar.style.width = `${pct}%`;
+
+        runeChip.textContent = keyRuneCollected ? '符石：已充能' : '符石：未充能';
+        runeChip.classList.toggle('active', keyRuneCollected);
+
+        doorChip.textContent = doorOpened ? '出口石門：已開啟' : (keyRuneCollected ? '出口石門：可充能' : '出口石門：鎖定');
+        doorChip.classList.toggle('active', keyRuneCollected);
+
+        requestAnimationFrame(frame);
+      }
+
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>
