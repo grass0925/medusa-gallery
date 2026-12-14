@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>美杜莎畫廊 Mobile — 修正黑屏版</title>
+  <title>美杜莎畫廊 — 手機轉角視角 ＋ 寬容 Dwell 單檔原型</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -55,23 +55,6 @@
     #scene-canvas { z-index: 1; }
     #overlay-canvas { z-index: 2; pointer-events: none; }
 
-    #webcam-preview {
-      position: fixed;
-      right: 12px;
-      bottom: 12px;
-      width: 112px;
-      height: 84px;
-      object-fit: cover;
-      border-radius: 10px;
-      border: 1px solid var(--border);
-      background: #020617;
-      transform: scaleX(-1);
-      z-index: 5;
-      opacity: 0.9;
-    }
-
-    #webcam-preview.hidden { display: none; }
-
     #hud-top {
       position: fixed;
       top: 10px;
@@ -80,7 +63,7 @@
       display: flex;
       flex-direction: column;
       gap: 8px;
-      z-index: 4;
+      z-index: 5;
       pointer-events: none;
     }
 
@@ -140,6 +123,13 @@
       font-weight: 700;
     }
 
+    .chip.warn {
+      color: #291d04;
+      background: var(--warn);
+      border-color: transparent;
+      font-weight: 700;
+    }
+
     .controls-row {
       display: flex;
       flex-wrap: wrap;
@@ -149,13 +139,18 @@
     }
 
     button, select {
-      background: rgba(30, 41, 59, 0.95);
+      background: rgba(30, 41, 59, 0.96);
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 6px 9px;
       font-size: 11px;
       cursor: pointer;
+    }
+
+    button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
     }
 
     button.primary {
@@ -193,8 +188,8 @@
 
     #action-cluster {
       position: fixed;
-      right: 12px;
-      bottom: 108px;
+      right: 14px;
+      bottom: 24px;
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -203,7 +198,7 @@
 
     #prompt-banner {
       position: fixed;
-      top: 126px;
+      top: 128px;
       left: 50%;
       transform: translateX(-50%);
       z-index: 7;
@@ -241,37 +236,12 @@
       padding: 20px;
       text-align: center;
     }
-
-    #calibration-layer {
-      position: fixed;
-      inset: 0;
-      z-index: 15;
-      background: rgba(2, 6, 23, 0.93);
-      display: none;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-    }
-
-    #calibration-layer.show { display: flex; }
-
-    #cal-target {
-      position: fixed;
-      width: 26px;
-      height: 26px;
-      margin-left: -13px;
-      margin-top: -13px;
-      border-radius: 50%;
-      background: var(--accent);
-      box-shadow: 0 0 0 8px rgba(56, 189, 248, 0.25);
-    }
   </style>
 </head>
 <body>
   <div id="game-wrap">
     <canvas id="scene-canvas" class="layer"></canvas>
     <canvas id="overlay-canvas" class="layer"></canvas>
-    <video id="webcam-preview" class="hidden" playsinline muted></video>
 
     <div id="hud-top">
       <div class="card">
@@ -285,7 +255,7 @@
         <div class="status-chips">
           <span id="rune-chip" class="chip">符石：未充能</span>
           <span id="door-chip" class="chip">出口石門：鎖定</span>
-          <span id="source-chip" class="chip">視線：觸控／滑鼠</span>
+          <span id="gyro-chip" class="chip">視角：單指拖曳</span>
         </div>
       </div>
 
@@ -295,8 +265,7 @@
           <option value="medium" selected>舒適度：中</option>
           <option value="high">舒適度：高</option>
         </select>
-        <button id="btn-toggle-cam" class="primary">開啟前置鏡頭</button>
-        <button id="btn-calibrate">5 點校準</button>
+        <button id="btn-toggle-gyro" class="primary">啟用轉角視角</button>
         <button id="btn-debug">Debug：開</button>
       </div>
     </div>
@@ -308,7 +277,7 @@
     </div>
 
     <div id="action-cluster">
-      <button id="btn-recenter">回正視線</button>
+      <button id="btn-recenter" disabled>回正視角</button>
       <button id="btn-restart">重試</button>
     </div>
 
@@ -319,23 +288,11 @@
         <button id="btn-modal-restart" class="primary">再玩一次</button>
       </div>
     </div>
-
-    <div id="calibration-layer">
-      <div style="text-align: center; max-width: 320px; padding: 14px;">
-        <h3 style="margin: 0 0 8px;">手機 5 點快速校準</h3>
-        <p id="cal-step-text" style="color: var(--muted); font-size: 13px; margin: 0 0 12px;">
-          請注視藍色光點...
-        </p>
-        <button id="btn-cal-cancel">取消校準</button>
-      </div>
-      <div id="cal-target"></div>
-    </div>
   </div>
 
   <script>
     (() => {
       const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
-      const lerp = (a, b, t) => a + (b - a) * t;
 
       function getViewportSize(canvas) {
         const dpr = clamp(window.devicePixelRatio || 1, 1, 3);
@@ -350,184 +307,161 @@
         return { w, h, dpr };
       }
 
+      // =========================================================================
+      // 1. 舒適度預設
+      // =========================================================================
       const COMFORT_PRESETS = {
-        low: { eyeTurnMultiplier: 1.0, maxYawSpeed: 1.25, maxPitchSpeed: 0.85, deadZoneRadius: 0.14, smoothingStrength: 0.4, showComfortFrame: false, comfortFrameOpacity: 0, fovDegrees: 84 },
-        medium: { eyeTurnMultiplier: 0.8, maxYawSpeed: 0.88, maxPitchSpeed: 0.6, deadZoneRadius: 0.2, smoothingStrength: 0.65, showComfortFrame: true, comfortFrameOpacity: 0.22, fovDegrees: 78 },
-        high: { eyeTurnMultiplier: 0.55, maxYawSpeed: 0.6, maxPitchSpeed: 0.42, deadZoneRadius: 0.26, smoothingStrength: 0.82, showComfortFrame: true, comfortFrameOpacity: 0.34, fovDegrees: 74 },
+        low: {
+          comfortMultiplier: 1.05,
+          yawSensitivity: 1.1,
+          pitchSensitivity: 0.9,
+          deadbandDeg: 0.35,
+          showComfortFrame: false,
+          comfortFrameOpacity: 0,
+          fovDegrees: 84,
+        },
+        medium: {
+          comfortMultiplier: 0.8,
+          yawSensitivity: 0.95,
+          pitchSensitivity: 0.75,
+          deadbandDeg: 0.55,
+          showComfortFrame: true,
+          comfortFrameOpacity: 0.22,
+          fovDegrees: 78,
+        },
+        high: {
+          comfortMultiplier: 0.55,
+          yawSensitivity: 0.8,
+          pitchSensitivity: 0.6,
+          deadbandDeg: 0.75,
+          showComfortFrame: true,
+          comfortFrameOpacity: 0.34,
+          fovDegrees: 74,
+        },
       };
 
-      class AdaptiveGazeFilter {
-        constructor(minAlpha = 0.08, maxAlpha = 0.45, saccadeThreshold = 0.18) {
-          this.minAlpha = minAlpha;
-          this.maxAlpha = maxAlpha;
-          this.saccadeThreshold = saccadeThreshold;
-          this.state = null;
-        }
-        configure(minAlpha, maxAlpha, saccadeThreshold) {
-          this.minAlpha = minAlpha;
-          this.maxAlpha = maxAlpha;
-          this.saccadeThreshold = saccadeThreshold;
-        }
-        reset(pt = { x: 0, y: 0 }) {
-          this.state = { x: pt.x, y: pt.y };
-        }
-        step(raw) {
-          if (!this.state) {
-            this.state = { x: raw.x, y: raw.y };
-            return { ...this.state };
-          }
-          const dist = Math.hypot(raw.x - this.state.x, raw.y - this.state.y);
-          const t = clamp(dist / Math.max(1e-4, this.saccadeThreshold), 0, 1);
-          const alpha = lerp(this.minAlpha, this.maxAlpha, t);
-          this.state.x = lerp(this.state.x, raw.x, alpha);
-          this.state.y = lerp(this.state.y, raw.y, alpha);
-          return { ...this.state };
-        }
+      // =========================================================================
+      // 2. DeviceOrientation 監聽、逾時保底與增量轉角計算
+      // =========================================================================
+      function wrapAngleDeltaDeg(nextDeg, prevDeg) {
+        return ((nextDeg - prevDeg + 540) % 360) - 180;
       }
 
-      class GazeCalibrator {
-        constructor(key = 'medusa_mobile_cal_v1') {
-          this.key = key;
-          this.offset = { x: 0, y: 0 };
-          this.calibrated = false;
-          this.load();
-        }
-        fit(pairs) {
-          if (!pairs.length) return;
-          let sx = 0, sy = 0;
-          for (const p of pairs) {
-            sx += p.target.x - p.raw.x;
-            sy += p.target.y - p.raw.y;
-          }
-          this.offset = { x: sx / pairs.length, y: sy / pairs.length };
-          this.calibrated = true;
-          this.save();
-        }
-        predict(raw) {
-          if (!this.calibrated) return { x: clamp(raw.x, -1, 1), y: clamp(raw.y, -1, 1) };
-          return { x: clamp(raw.x + this.offset.x, -1, 1), y: clamp(raw.y + this.offset.y, -1, 1) };
-        }
-        save() {
-          try { localStorage.setItem(this.key, JSON.stringify({ calibrated: this.calibrated, offset: this.offset })); } catch {}
-        }
-        load() {
-          try {
-            const raw = localStorage.getItem(this.key);
-            if (!raw) return;
-            const d = JSON.parse(raw);
-            if (d && typeof d.calibrated === 'boolean' && d.offset) {
-              this.calibrated = d.calibrated;
-              this.offset = { x: Number(d.offset.x) || 0, y: Number(d.offset.y) || 0 };
-            }
-          } catch {}
-        }
-      }
+      class DeviceOrientationBridge {
+        constructor(options = {}) {
+          this.timeoutMs = options.timeoutMs ?? 1500;
+          this.onTimeoutFallback = options.onTimeoutFallback;
+          this.listening = false;
+          this.hasReceivedSample = false;
+          this.timeoutId = null;
+          this.current = { alpha: null, beta: null, gamma: null };
+          this.prev = { alpha: null, beta: null, gamma: null };
+          this.delta = { dAlpha: 0, dBeta: 0, dGamma: 0 };
 
-      class FirstPersonGazeController {
-        constructor(cfg) {
-          this.cfg = { ...cfg };
-          this.filter = new AdaptiveGazeFilter(cfg.minAlpha, cfg.maxAlpha, cfg.saccadeThreshold);
-          this.filtered = { x: 0, y: 0 };
-        }
-        updateConfig(partial) {
-          this.cfg = { ...this.cfg, ...partial };
-          this.filter.configure(this.cfg.minAlpha, this.cfg.maxAlpha, this.cfg.saccadeThreshold);
-        }
-        reset() {
-          this.filtered = { x: 0, y: 0 };
-          this.filter.reset({ x: 0, y: 0 });
-        }
-        step(dtSec, rawPoint, faceDetected) {
-          if (faceDetected) this.filtered = this.filter.step(rawPoint);
-          const r = Math.hypot(this.filtered.x, this.filtered.y);
-          let yawSpeed = 0;
-          let pitchSpeed = 0;
-          if (r > this.cfg.deadZoneRadius) {
-            const norm = clamp((r - this.cfg.deadZoneRadius) / Math.max(1e-4, 1 - this.cfg.deadZoneRadius), 0, 1);
-            const mag = Math.pow(norm, 1.5);
-            const dx = this.filtered.x / Math.max(1e-5, r);
-            const dy = this.filtered.y / Math.max(1e-5, r);
-            yawSpeed = -dx * mag * this.cfg.maxYawSpeed * this.cfg.eyeTurnMultiplier;
-            pitchSpeed = -dy * mag * this.cfg.maxPitchSpeed * this.cfg.eyeTurnMultiplier;
-          }
-          return { rawPoint: { ...rawPoint }, filteredPoint: { ...this.filtered }, turnVelocity: { yawSpeed, pitchSpeed } };
-        }
-      }
+          this.handleOrientation = (ev) => {
+            const next = {
+              alpha: typeof ev.alpha === 'number' && Number.isFinite(ev.alpha) ? ev.alpha : null,
+              beta: typeof ev.beta === 'number' && Number.isFinite(ev.beta) ? ev.beta : null,
+              gamma: typeof ev.gamma === 'number' && Number.isFinite(ev.gamma) ? ev.gamma : null,
+            };
+            if (next.alpha === null && next.beta === null && next.gamma === null) return;
 
-      class MobileCameraGazeTracker {
-        constructor(videoEl) {
-          this.videoEl = videoEl;
-          this.active = false;
-          this.stream = null;
-          this.detector = null;
-          this.rawPoint = { x: 0, y: 0 };
-          this.faceDetected = false;
-          this.statusNote = '觸控／滑鼠';
-        }
-        async toggle() {
-          if (this.active) {
-            this.stop();
-            return { ok: false, note: '觸控／滑鼠' };
-          }
-          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-            return { ok: false, note: '無鏡頭 API（觸控模式）' };
-          }
-          try {
-            this.stream = await navigator.mediaDevices.getUserMedia({
-              video: { facingMode: { ideal: 'user' }, width: { ideal: 640 }, height: { ideal: 480 } },
-              audio: false,
-            });
-            this.videoEl.srcObject = this.stream;
-            this.videoEl.classList.remove('hidden');
-            await this.videoEl.play();
-            this.active = true;
-            this.faceDetected = true;
-            if ('FaceDetector' in window) {
-              try {
-                this.detector = new window.FaceDetector({ fastMode: true, maxDetectedFaces: 1 });
-                this.statusNote = '前置鏡頭（FaceDetector）';
-              } catch {
-                this.detector = null;
-                this.statusNote = '前置鏡頭（預覽模式）';
+            if (!this.hasReceivedSample) {
+              this.hasReceivedSample = true;
+              if (this.timeoutId !== null) {
+                window.clearTimeout(this.timeoutId);
+                this.timeoutId = null;
               }
-            } else {
-              this.detector = null;
-              this.statusNote = '前置鏡頭（預覽模式）';
             }
-            return { ok: true, note: this.statusNote };
-          } catch {
-            this.stop();
-            return { ok: false, note: '鏡頭權限未開（觸控模式）' };
-          }
+
+            const dAlpha = next.alpha !== null && this.prev.alpha !== null ? wrapAngleDeltaDeg(next.alpha, this.prev.alpha) : 0;
+            const dBeta = next.beta !== null && this.prev.beta !== null ? wrapAngleDeltaDeg(next.beta, this.prev.beta) : 0;
+            const dGamma = next.gamma !== null && this.prev.gamma !== null ? wrapAngleDeltaDeg(next.gamma, this.prev.gamma) : 0;
+
+            this.prev = { ...next };
+            this.current = next;
+            this.delta = { dAlpha, dBeta, dGamma };
+          };
         }
-        stop() {
-          this.active = false;
-          this.faceDetected = false;
-          this.videoEl.classList.add('hidden');
-          if (this.stream) {
-            for (const tr of this.stream.getTracks()) tr.stop();
-            this.stream = null;
+
+        async enable() {
+          this.disable();
+          if (typeof window === 'undefined' || typeof DeviceOrientationEvent === 'undefined') {
+            this.onTimeoutFallback?.('目前環境不支援陀螺儀，已改用單指拖曳');
+            return false;
           }
-        }
-        async poll() {
-          if (!this.active || this.videoEl.readyState < 2 || !this.detector) return;
-          try {
-            const faces = await this.detector.detect(this.videoEl);
-            if (faces && faces.length > 0) {
-              const box = faces[0].boundingBox;
-              const vw = this.videoEl.videoWidth || 640;
-              const vh = this.videoEl.videoHeight || 480;
-              const nx = ((box.x + box.width * 0.5) / vw) * 2 - 1;
-              const ny = ((box.y + box.height * 0.5) / vh) * 2 - 1;
-              this.rawPoint = { x: clamp(-nx * 1.5, -1, 1), y: clamp(ny * 1.5, -1, 1) };
-              this.faceDetected = true;
-            } else {
-              this.faceDetected = false;
+
+          const reqPerm = DeviceOrientationEvent.requestPermission;
+          if (typeof reqPerm === 'function') {
+            try {
+              const res = await reqPerm();
+              if (res !== 'granted') {
+                this.onTimeoutFallback?.('未取得感應器權限，已改用單指拖曳');
+                return false;
+              }
+            } catch {
+              this.onTimeoutFallback?.('感應器權限請求失敗，已改用單指拖曳');
+              return false;
             }
-          } catch {}
+          }
+
+          this.listening = true;
+          this.hasReceivedSample = false;
+          this.prev = { alpha: null, beta: null, gamma: null };
+          this.delta = { dAlpha: 0, dBeta: 0, dGamma: 0 };
+          window.addEventListener('deviceorientation', this.handleOrientation, { passive: true });
+
+          this.timeoutId = window.setTimeout(() => {
+            if (this.listening && !this.hasReceivedSample) {
+              this.disable();
+              this.onTimeoutFallback?.('感應器逾時無回應，已自動改用單指拖曳');
+            }
+          }, this.timeoutMs);
+
+          return true;
+        }
+
+        disable() {
+          if (this.timeoutId !== null) {
+            window.clearTimeout(this.timeoutId);
+            this.timeoutId = null;
+          }
+          if (this.listening && typeof window !== 'undefined') {
+            window.removeEventListener('deviceorientation', this.handleOrientation);
+          }
+          this.listening = false;
+        }
+
+        recenterBaseline() {
+          this.prev = { ...this.current };
+          this.delta = { dAlpha: 0, dBeta: 0, dGamma: 0 };
+        }
+
+        consumeTurnDelta(cfg) {
+          if (!this.listening || !this.hasReceivedSample) {
+            return { deltaYawRad: 0, deltaPitchRad: 0 };
+          }
+          const rawYawDeg = Math.abs(this.delta.dGamma) > Math.abs(this.delta.dAlpha) ? this.delta.dGamma : this.delta.dAlpha;
+          const rawPitchDeg = -this.delta.dBeta;
+
+          const yawDeg = Math.abs(rawYawDeg) >= cfg.deadbandDeg ? rawYawDeg : 0;
+          const pitchDeg = Math.abs(rawPitchDeg) >= cfg.deadbandDeg ? rawPitchDeg : 0;
+
+          // 消耗本幀增量，避免無新事件時重複轉動
+          this.delta = { dAlpha: 0, dBeta: 0, dGamma: 0 };
+
+          const deg2rad = Math.PI / 180;
+          const scale = cfg.comfortMultiplier;
+          return {
+            deltaYawRad: -yawDeg * deg2rad * cfg.yawSensitivity * scale,
+            deltaPitchRad: pitchDeg * deg2rad * cfg.pitchSensitivity * scale,
+          };
         }
       }
 
+      // =========================================================================
+      // 3. 3D 投影、畫作核心／緩衝威脅與寬容 Dwell 充能
+      // =========================================================================
       function projectToCam(worldPos, cam, yaw, pitch) {
         let x = worldPos.x - cam.x;
         let y = worldPos.y - cam.y;
@@ -560,52 +494,85 @@
         };
       }
 
-      class GazeTargetTracker {
+      function evaluatePaintingThreat(painting, reticlePos, turnSpeedRadPerSec) {
+        if (!painting.active) return { threatLevel: 0, zone: 'none' };
+        const coreR = Math.max(0.02, painting.coreRadius ?? 0.14);
+        const outerR = Math.max(coreR + 0.02, painting.outerRadius ?? 0.28);
+        const dist = Math.hypot(reticlePos.x - painting.screenPos.x, reticlePos.y - painting.screenPos.y);
+        if (dist > outerR) return { threatLevel: 0, zone: 'none' };
+
+        let base = 0;
+        let zone = 'buffer';
+        if (dist <= coreR) {
+          const prox = 1 - dist / coreR;
+          base = 0.55 + Math.pow(prox, 1.3) * 0.45;
+          zone = 'core';
+        } else {
+          const prox = 1 - (dist - coreR) / (outerR - coreR);
+          base = Math.pow(prox, 1.7) * 0.55;
+          zone = 'buffer';
+        }
+
+        const evasiveScale = turnSpeedRadPerSec >= 1.2 ? 0.45 : 1.0;
+        return {
+          threatLevel: clamp(base * (painting.threatMultiplier ?? 1) * evasiveScale, 0, 1),
+          zone,
+        };
+      }
+
+      class GyroSmoothDwellTracker {
         constructor(cfg, onComplete) {
           this.cfg = { ...cfg };
           this.onComplete = onComplete;
-          this.elapsedMs = 0;
-          this.graceMs = 0;
+          this.progress = 0;
+          this.graceElapsedMs = 0;
           this.completed = false;
         }
         reset() {
-          this.elapsedMs = 0;
-          this.graceMs = 0;
+          this.progress = 0;
+          this.graceElapsedMs = 0;
           this.completed = false;
         }
-        update(dtMs, gazePoint) {
-          const dist = Math.hypot(gazePoint.x - this.cfg.screenPos.x, gazePoint.y - this.cfg.screenPos.y);
-          const inside = dist <= this.cfg.hitRadius;
-          if (!this.completed) {
-            if (inside) {
-              this.graceMs = 0;
-              this.elapsedMs = Math.min(this.cfg.dwellDurationMs, this.elapsedMs + dtMs);
-              if (this.elapsedMs >= this.cfg.dwellDurationMs) {
-                this.completed = true;
-                this.onComplete?.(this.cfg.id);
-              }
-            } else if (this.elapsedMs > 0) {
-              this.graceMs += dtMs;
-              if (this.graceMs >= this.cfg.leaveGraceMs) {
-                this.elapsedMs = 0;
-                this.graceMs = 0;
-              }
-            }
+        update(dtMs, reticlePos) {
+          if (this.cfg.oneShot && this.completed) {
+            return { progress: 1, completed: true, inGrace: false };
           }
+          const dist = Math.hypot(reticlePos.x - this.cfg.screenPos.x, reticlePos.y - this.cfg.screenPos.y);
+          const inside = dist <= this.cfg.hitRadius;
+          const dtSec = Math.max(0, dtMs) / 1000;
+
+          if (inside) {
+            this.graceElapsedMs = 0;
+            this.progress = Math.min(1, this.progress + dtMs / Math.max(1, this.cfg.dwellDurationMs));
+            if (this.progress >= 1) {
+              this.progress = 1;
+              this.completed = true;
+              this.onComplete?.(this.cfg.id);
+            }
+            return { progress: this.progress, completed: this.completed, inGrace: false };
+          }
+
+          if (this.progress > 0) {
+            this.graceElapsedMs += dtMs;
+            const decayRate = this.cfg.graceDecayPerSec ?? 0.12;
+            const mult = this.graceElapsedMs <= this.cfg.leaveGraceMs ? 1.0 : 2.5;
+            this.progress = Math.max(0, this.progress - decayRate * mult * dtSec);
+          }
+
           return {
-            id: this.cfg.id,
-            dwellProgress: clamp(this.elapsedMs / Math.max(1, this.cfg.dwellDurationMs), 0, 1),
+            progress: this.progress,
             completed: this.completed,
+            inGrace: this.progress > 0 && this.graceElapsedMs <= this.cfg.leaveGraceMs,
           };
         }
       }
 
       class MedusaHazardSystem {
-        constructor(cfg = {}) {
-          this.maxPetrification = cfg.maxPetrification ?? 100;
-          this.maxGainPerSec = cfg.maxGainPerSec ?? 34;
-          this.decayDelayMs = cfg.decayDelayMs ?? 600;
-          this.decayPerSec = cfg.decayPerSec ?? 18;
+        constructor() {
+          this.maxPetrification = 100;
+          this.maxGainPerSec = 32;
+          this.decayDelayMs = 600;
+          this.decayPerSec = 18;
           this.reset();
         }
         reset() {
@@ -613,26 +580,25 @@
           this.timeSinceThreatMs = 0;
           this.stage = 'safe';
         }
-        update(dtMs, gazePoint, paintings) {
+        update(dtMs, reticlePos, paintings, turnSpeedRadPerSec) {
           const dtSec = Math.max(0, dtMs) / 1000;
           let totalGain = 0;
           let strongestId = null;
           let bestLevel = 0;
+          let underThreat = false;
           const map = {};
 
           for (const p of paintings) {
-            const dist = Math.hypot(gazePoint.x - p.screenPos.x, gazePoint.y - p.screenPos.y);
-            const active = Boolean(p.active) && dist <= p.hazardRadius;
-            let level = 0;
-            if (active) {
-              level = Math.pow(clamp(1 - dist / p.hazardRadius, 0, 1), 1.4);
-              totalGain += level * this.maxGainPerSec * (p.threatMultiplier ?? 1);
-              if (level > bestLevel) {
-                bestLevel = level;
+            const ev = evaluatePaintingThreat(p, reticlePos, turnSpeedRadPerSec);
+            if (ev.threatLevel > 0.02) {
+              underThreat = true;
+              totalGain += ev.threatLevel * this.maxGainPerSec;
+              if (ev.threatLevel > bestLevel) {
+                bestLevel = ev.threatLevel;
                 strongestId = p.id;
               }
             }
-            map[p.id] = { id: p.id, threatLevel: level };
+            map[p.id] = ev;
           }
 
           if (totalGain > 0) {
@@ -658,6 +624,8 @@
             petrificationRatio: this.petrification / this.maxPetrification,
             stage: this.stage,
             isPetrified: this.petrification >= this.maxPetrification,
+            underThreat,
+            highestThreatLevel: bestLevel,
             strongestPaintingId: strongestId,
             paintings: map,
           };
@@ -688,6 +656,92 @@
         }
       }
 
+      // =========================================================================
+      // 4. 中心準星、外圍緩衝圈與目標注視充能圓環繪製
+      // =========================================================================
+      function drawCenterReticleAndBuffer(ctx, w, h, dpr, ret) {
+        const cx = (ret.center.x * 0.5 + 0.5) * w;
+        const cy = (ret.center.y * 0.5 + 0.5) * h;
+        const minHalf = Math.min(w, h) * 0.5;
+        const hitPx = Math.max(14 * dpr, ret.hitRadius * minHalf);
+        const bufPx = hitPx * 1.45;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, bufPx, 0, Math.PI * 2);
+        ctx.setLineDash([5 * dpr, 5 * dpr]);
+        ctx.lineWidth = 1.6 * dpr;
+        if (ret.underThreat && ret.highestThreatLevel > 0.05) {
+          ctx.strokeStyle = ret.highestThreatLevel > 0.65 ? 'rgba(248, 113, 113, 0.88)' : 'rgba(251, 191, 36, 0.8)';
+        } else if (ret.inGrace) {
+          ctx.strokeStyle = 'rgba(52, 211, 153, 0.8)';
+        } else {
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.36)';
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.beginPath();
+        ctx.arc(cx, cy, hitPx, 0, Math.PI * 2);
+        ctx.lineWidth = ret.lockedOnTarget ? 2.6 * dpr : 1.8 * dpr;
+        ctx.strokeStyle = ret.lockedOnTarget ? 'rgba(52, 211, 153, 0.95)' : 'rgba(248, 250, 252, 0.78)';
+        ctx.stroke();
+
+        const tIn = Math.max(4 * dpr, hitPx * 0.25);
+        const tOut = Math.max(9 * dpr, hitPx * 0.52);
+        ctx.beginPath();
+        ctx.moveTo(cx - tOut, cy); ctx.lineTo(cx - tIn, cy);
+        ctx.moveTo(cx + tIn, cy); ctx.lineTo(cx + tOut, cy);
+        ctx.moveTo(cx, cy - tOut); ctx.lineTo(cx, cy - tIn);
+        ctx.moveTo(cx, cy + tIn); ctx.lineTo(cx, cy + tOut);
+        ctx.lineWidth = 1.8 * dpr;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(cx, cy, 3 * dpr, 0, Math.PI * 2);
+        ctx.fillStyle = ret.underThreat ? '#f87171' : '#38bdf8';
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function drawTargetDwellRing(ctx, w, h, dpr, sx, sy, baseRadPx, st, lockedByPrereq) {
+        const rad = Math.max(15 * dpr, baseRadPx * dpr);
+        const ringRad = rad + 8 * dpr;
+        const prog = clamp(st.progress ?? 0, 0, 1);
+
+        ctx.save();
+        if (!st.completed && !lockedByPrereq) {
+          ctx.beginPath();
+          ctx.arc(sx, sy, ringRad, 0, Math.PI * 2);
+          ctx.lineWidth = 4 * dpr;
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+          ctx.stroke();
+        }
+
+        if (st.completed || prog > 0.005) {
+          const sweep = st.completed ? Math.PI * 2 : prog * Math.PI * 2;
+          ctx.beginPath();
+          ctx.arc(sx, sy, ringRad, -Math.PI * 0.5, -Math.PI * 0.5 + sweep);
+          ctx.lineWidth = 4.5 * dpr;
+          ctx.lineCap = 'round';
+          ctx.strokeStyle = st.completed ? '#34d399' : (st.inGrace ? '#fbbf24' : '#38bdf8');
+          ctx.stroke();
+        }
+
+        if (!st.completed && prog > 0.01) {
+          ctx.font = `bold ${Math.round(12 * dpr)}px sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = st.inGrace ? '#fde68a' : '#e0f2fe';
+          ctx.fillText(`${Math.round(prog * 100)}%`, sx, sy + ringRad + 14 * dpr);
+        }
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // 5. 第一關白箱資料與主迴圈
+      // =========================================================================
       const LEVEL_1 = {
         spawn: { x: 0, y: 1.65, z: 0, yaw: 0, pitch: 0 },
         walls: [
@@ -700,16 +754,16 @@
           { x1: -2.5, z1: -36, x2: 2.5, z2: -36, h: 4.5 },
         ],
         paintings: [
-          { id: 'p0', pos: { x: -2.42, y: 1.7, z: -6.5 }, hazardRadius: 0.24, threatMultiplier: 0.9, maxDistance: 12 },
-          { id: 'p1', pos: { x: -2.42, y: 1.75, z: -13 }, hazardRadius: 0.25, threatMultiplier: 1.0, maxDistance: 12 },
-          { id: 'p2', pos: { x: 2.42, y: 1.75, z: -17 }, hazardRadius: 0.25, threatMultiplier: 1.0, maxDistance: 12 },
-          { id: 'p3', pos: { x: 6.4, y: 2.1, z: -20 }, hazardRadius: 0.26, threatMultiplier: 1.15, maxDistance: 10 },
-          { id: 'p4', pos: { x: -2.42, y: 1.75, z: -25 }, hazardRadius: 0.25, threatMultiplier: 1.1, maxDistance: 12 },
-          { id: 'p5', pos: { x: 2.42, y: 1.8, z: -32 }, hazardRadius: 0.25, threatMultiplier: 1.15, maxDistance: 11 },
+          { id: 'p0', pos: { x: -2.42, y: 1.7, z: -7 }, coreRadius: 0.13, outerRadius: 0.26, threatMultiplier: 0.9, maxDistance: 12 },
+          { id: 'p1', pos: { x: -2.42, y: 1.75, z: -13 }, coreRadius: 0.14, outerRadius: 0.28, threatMultiplier: 1.0, maxDistance: 12 },
+          { id: 'p2', pos: { x: 2.42, y: 1.75, z: -17 }, coreRadius: 0.14, outerRadius: 0.28, threatMultiplier: 1.0, maxDistance: 12 },
+          { id: 'p3', pos: { x: 6.4, y: 2.1, z: -20 }, coreRadius: 0.14, outerRadius: 0.28, threatMultiplier: 1.15, maxDistance: 10 },
+          { id: 'p4', pos: { x: -2.42, y: 1.75, z: -25 }, coreRadius: 0.14, outerRadius: 0.28, threatMultiplier: 1.1, maxDistance: 12 },
+          { id: 'p5', pos: { x: 2.42, y: 1.8, z: -32 }, coreRadius: 0.14, outerRadius: 0.28, threatMultiplier: 1.15, maxDistance: 11 },
         ],
         interactables: [
-          { id: 'key_rune_01', kind: 'key_rune', label: '迴廊符石', pos: { x: 5.3, y: 1.35, z: -20 }, hitRadius: 0.18, dwellDurationMs: 1200, leaveGraceMs: 400, maxDistance: 6.5 },
-          { id: 'exit_seal_01', kind: 'exit_seal', label: '出口石門', pos: { x: 0, y: 1.75, z: -35.8 }, hitRadius: 0.18, dwellDurationMs: 1400, leaveGraceMs: 400, maxDistance: 8.5 },
+          { id: 'key_rune_01', kind: 'key_rune', label: '迴廊符石', pos: { x: 5.3, y: 1.35, z: -20 }, hitRadius: 0.21, dwellDurationMs: 1200, leaveGraceMs: 550, maxDistance: 6.5 },
+          { id: 'exit_seal_01', kind: 'exit_seal', label: '出口石門', pos: { x: 0, y: 1.75, z: -35.8 }, hitRadius: 0.21, dwellDurationMs: 1400, leaveGraceMs: 550, maxDistance: 8.5 },
         ],
       };
 
@@ -722,139 +776,73 @@
       const petrificationBar = document.getElementById('petrification-bar');
       const runeChip = document.getElementById('rune-chip');
       const doorChip = document.getElementById('door-chip');
-      const sourceChip = document.getElementById('source-chip');
+      const gyroChip = document.getElementById('gyro-chip');
       const promptBanner = document.getElementById('prompt-banner');
       const endModal = document.getElementById('end-modal');
       const endTitle = document.getElementById('end-title');
       const endDesc = document.getElementById('end-desc');
 
       const comfortSelect = document.getElementById('comfort-select');
-      const btnToggleCam = document.getElementById('btn-toggle-cam');
-      const btnCalibrate = document.getElementById('btn-calibrate');
+      const btnToggleGyro = document.getElementById('btn-toggle-gyro');
       const btnDebug = document.getElementById('btn-debug');
       const btnRecenter = document.getElementById('btn-recenter');
       const btnRestart = document.getElementById('btn-restart');
       const btnModalRestart = document.getElementById('btn-modal-restart');
-
       const joystickZone = document.getElementById('joystick-zone');
       const joystickKnob = document.getElementById('joystick-knob');
-      const calLayer = document.getElementById('calibration-layer');
-      const calTarget = document.getElementById('cal-target');
-      const calStepText = document.getElementById('cal-step-text');
-      const btnCalCancel = document.getElementById('btn-cal-cancel');
-
-      const calibrator = new GazeCalibrator();
-      const camTracker = new MobileCameraGazeTracker(document.getElementById('webcam-preview'));
-      const hazardSystem = new MedusaHazardSystem();
-      const audio = new SimpleAudio();
 
       let comfort = { ...COMFORT_PRESETS.medium };
-      const gazeCtrl = new FirstPersonGazeController({
-        deadZoneRadius: comfort.deadZoneRadius,
-        maxYawSpeed: comfort.maxYawSpeed,
-        maxPitchSpeed: comfort.maxPitchSpeed,
-        eyeTurnMultiplier: comfort.eyeTurnMultiplier,
-        minAlpha: 0.1,
-        maxAlpha: 0.45,
-        saccadeThreshold: 0.18,
-      });
-
-      function applyComfort(level) {
-        comfort = { ...COMFORT_PRESETS[level] };
-        const s = comfort.smoothingStrength;
-        gazeCtrl.updateConfig({
-          deadZoneRadius: comfort.deadZoneRadius,
-          maxYawSpeed: comfort.maxYawSpeed,
-          maxPitchSpeed: comfort.maxPitchSpeed,
-          eyeTurnMultiplier: comfort.eyeTurnMultiplier,
-          minAlpha: clamp(0.22 - s * 0.17, 0.04, 0.35),
-          maxAlpha: clamp(0.65 - s * 0.35, 0.2, 0.8),
-        });
-      }
-      applyComfort('medium');
-
       let cam = { ...LEVEL_1.spawn };
       let phase = 'exploring';
       let keyRuneCollected = false;
       let doorOpened = false;
       let debugEnabled = true;
-      let pointerNorm = { x: 0, y: 0 };
+      let gyroActive = false;
       let joyVec = { x: 0, y: 0 };
       let joyTouchId = null;
+      let dragTouchId = null;
+      let lastDragPos = null;
+      let lastMousePos = null;
 
-      const JOY_MAX_RADIUS = 38;
-      function updateJoystick(clientX, clientY) {
-        const rect = joystickZone.getBoundingClientRect();
-        const cx = rect.left + rect.width * 0.5;
-        const cy = rect.top + rect.height * 0.5;
-        let dx = clientX - cx;
-        let dy = clientY - cy;
-        const dist = Math.hypot(dx, dy);
-        if (dist > JOY_MAX_RADIUS) {
-          dx = (dx / dist) * JOY_MAX_RADIUS;
-          dy = (dy / dist) * JOY_MAX_RADIUS;
-        }
-        joystickKnob.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
-        joyVec = { x: dx / JOY_MAX_RADIUS, y: dy / JOY_MAX_RADIUS };
-      }
-      function resetJoystick() {
-        joyTouchId = null;
-        joyVec = { x: 0, y: 0 };
-        joystickKnob.style.transform = 'translate(0px, 0px)';
+      const hazardSystem = new MedusaHazardSystem();
+      const audio = new SimpleAudio();
+      let promptTimer = null;
+
+      function showPrompt(msg, severity = 'info') {
+        promptBanner.textContent = msg;
+        promptBanner.className = severity;
+        promptBanner.style.display = 'block';
+        clearTimeout(promptTimer);
+        promptTimer = setTimeout(() => {
+          promptBanner.style.display = 'none';
+        }, 1700);
       }
 
-      joystickZone.addEventListener('touchstart', (e) => {
-        e.preventDefault();
-        if (joyTouchId !== null) return;
-        const t = e.changedTouches[0];
-        joyTouchId = t.identifier;
-        updateJoystick(t.clientX, t.clientY);
-      }, { passive: false });
-
-      joystickZone.addEventListener('touchmove', (e) => {
-        e.preventDefault();
-        for (const t of e.changedTouches) {
-          if (t.identifier === joyTouchId) {
-            updateJoystick(t.clientX, t.clientY);
-            break;
-          }
-        }
-      }, { passive: false });
-
-      joystickZone.addEventListener('touchend', (e) => {
-        for (const t of e.changedTouches) {
-          if (t.identifier === joyTouchId) resetJoystick();
-        }
-      }, { passive: false });
-      joystickZone.addEventListener('touchcancel', resetJoystick, { passive: false });
-
-      function updatePointerFromClient(clientX, clientY) {
-        pointerNorm = {
-          x: clamp((clientX / Math.max(1, window.innerWidth)) * 2 - 1, -1, 1),
-          y: clamp((clientY / Math.max(1, window.innerHeight)) * 2 - 1, -1, 1),
-        };
-      }
-
-      window.addEventListener('mousemove', (e) => updatePointerFromClient(e.clientX, e.clientY));
-      window.addEventListener('touchmove', (e) => {
-        for (const t of e.changedTouches) {
-          if (t.identifier !== joyTouchId) {
-            updatePointerFromClient(t.clientX, t.clientY);
-            break;
-          }
-        }
-      }, { passive: true });
+      const gyroBridge = new DeviceOrientationBridge({
+        timeoutMs: 1500,
+        onTimeoutFallback: (reason) => {
+          gyroActive = false;
+          btnToggleGyro.disabled = false;
+          btnToggleGyro.textContent = '重試轉角視角';
+          btnRecenter.disabled = true;
+          gyroChip.textContent = '視角：拖曳保底';
+          gyroChip.className = 'chip warn';
+          showPrompt(reason, 'warning');
+        },
+      });
 
       const trackers = new Map();
       function initTrackers() {
         trackers.clear();
         for (const item of LEVEL_1.interactables) {
-          trackers.set(item.id, new GazeTargetTracker({
+          trackers.set(item.id, new GyroSmoothDwellTracker({
             id: item.id,
             screenPos: { x: 99, y: 99 },
             hitRadius: item.hitRadius,
             dwellDurationMs: item.dwellDurationMs,
             leaveGraceMs: item.leaveGraceMs,
+            graceDecayPerSec: 0.12,
+            oneShot: true,
           }, (id) => {
             if (id === 'key_rune_01' && !keyRuneCollected) {
               keyRuneCollected = true;
@@ -873,132 +861,175 @@
       }
       initTrackers();
 
-      let promptTimer = null;
-      function showPrompt(msg, severity = 'info') {
-        promptBanner.textContent = msg;
-        promptBanner.className = severity;
-        promptBanner.style.display = 'block';
-        clearTimeout(promptTimer);
-        promptTimer = setTimeout(() => {
-          promptBanner.style.display = 'none';
-        }, 1700);
-      }
-
       function restartLevel() {
         cam = { ...LEVEL_1.spawn };
         keyRuneCollected = false;
         doorOpened = false;
         phase = 'exploring';
         hazardSystem.reset();
-        gazeCtrl.reset();
-        resetJoystick();
+        gyroBridge.recenterBaseline();
         initTrackers();
         endModal.classList.remove('show');
       }
 
-      const CAL_PTS = [
-        { x: 0, y: 0 },
-        { x: -0.5, y: -0.45 },
-        { x: 0.5, y: -0.45 },
-        { x: -0.5, y: 0.45 },
-        { x: 0.5, y: 0.45 },
-      ];
-      let calIdx = 0;
-      let calPairs = [];
-      let calTimer = null;
-
-      function startCal() {
-        calIdx = 0;
-        calPairs = [];
-        phase = 'calibrating';
-        calLayer.classList.add('show');
-        stepCal();
+      // 左下角搖桿
+      const JOY_MAX = 38;
+      function setKnob(cx, cy, px, py) {
+        let dx = px - cx, dy = py - cy;
+        const d = Math.hypot(dx, dy);
+        if (d > JOY_MAX) { dx = (dx / d) * JOY_MAX; dy = (dy / d) * JOY_MAX; }
+        joystickKnob.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
+        joyVec = { x: dx / JOY_MAX, y: dy / JOY_MAX };
       }
-      function stepCal() {
-        if (calIdx >= CAL_PTS.length) {
-          calibrator.fit(calPairs);
-          calLayer.classList.remove('show');
-          phase = 'exploring';
-          showPrompt('5 點校準完成', 'info');
+      function resetKnob() {
+        joyTouchId = null;
+        joyVec = { x: 0, y: 0 };
+        joystickKnob.style.transform = 'translate(0px, 0px)';
+      }
+
+      joystickZone.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        if (joyTouchId !== null) return;
+        const t = e.changedTouches[0];
+        joyTouchId = t.identifier;
+        const r = joystickZone.getBoundingClientRect();
+        setKnob(r.left + r.width * 0.5, r.top + r.height * 0.5, t.clientX, t.clientY);
+      }, { passive: false });
+
+      joystickZone.addEventListener('touchmove', (e) => {
+        e.preventDefault();
+        for (const t of e.changedTouches) {
+          if (t.identifier === joyTouchId) {
+            const r = joystickZone.getBoundingClientRect();
+            setKnob(r.left + r.width * 0.5, r.top + r.height * 0.5, t.clientX, t.clientY);
+            break;
+          }
+        }
+      }, { passive: false });
+
+      joystickZone.addEventListener('touchend', (e) => {
+        for (const t of e.changedTouches) if (t.identifier === joyTouchId) resetKnob();
+      }, { passive: false });
+      joystickZone.addEventListener('touchcancel', resetKnob, { passive: false });
+
+      // 單指拖曳保底轉向（未啟用轉角視角或感應器降級時使用）
+      sceneCanvas.addEventListener('touchstart', (e) => {
+        if (dragTouchId !== null) return;
+        for (const t of e.changedTouches) {
+          if (t.identifier !== joyTouchId) {
+            dragTouchId = t.identifier;
+            lastDragPos = { x: t.clientX, y: t.clientY };
+            break;
+          }
+        }
+      }, { passive: true });
+
+      sceneCanvas.addEventListener('touchmove', (e) => {
+        for (const t of e.changedTouches) {
+          if (t.identifier === dragTouchId && lastDragPos) {
+            const dx = t.clientX - lastDragPos.x;
+            const dy = t.clientY - lastDragPos.y;
+            lastDragPos = { x: t.clientX, y: t.clientY };
+            if (!gyroActive && phase === 'exploring') {
+              cam.yaw -= dx * 0.0065 * comfort.comfortMultiplier;
+              cam.pitch = clamp(cam.pitch - dy * 0.005 * comfort.comfortMultiplier, -1.15, 1.15);
+            }
+          }
+        }
+      }, { passive: true });
+
+      sceneCanvas.addEventListener('touchend', (e) => {
+        for (const t of e.changedTouches) {
+          if (t.identifier === dragTouchId) { dragTouchId = null; lastDragPos = null; }
+        }
+      }, { passive: true });
+
+      // 桌機滑鼠拖曳測試保底
+      sceneCanvas.addEventListener('mousedown', (e) => { lastMousePos = { x: e.clientX, y: e.clientY }; });
+      window.addEventListener('mouseup', () => { lastMousePos = null; });
+      window.addEventListener('mousemove', (e) => {
+        if (!lastMousePos || gyroActive || phase !== 'exploring') return;
+        const dx = e.clientX - lastMousePos.x;
+        const dy = e.clientY - lastMousePos.y;
+        lastMousePos = { x: e.clientX, y: e.clientY };
+        cam.yaw -= dx * 0.0055 * comfort.comfortMultiplier;
+        cam.pitch = clamp(cam.pitch - dy * 0.0045 * comfort.comfortMultiplier, -1.15, 1.15);
+      });
+
+      comfortSelect.addEventListener('change', (e) => {
+        comfort = { ...COMFORT_PRESETS[e.target.value] };
+      });
+
+      btnToggleGyro.addEventListener('click', async () => {
+        if (gyroActive) {
+          gyroBridge.disable();
+          gyroActive = false;
+          btnToggleGyro.textContent = '啟用轉角視角';
+          btnRecenter.disabled = true;
+          gyroChip.textContent = '視角：單指拖曳';
+          gyroChip.className = 'chip';
+          showPrompt('已切回單指拖曳轉向', 'info');
           return;
         }
-        const pt = CAL_PTS[calIdx];
-        calTarget.style.left = `${(pt.x * 0.5 + 0.5) * 100}%`;
-        calTarget.style.top = `${(pt.y * 0.5 + 0.5) * 100}%`;
-        calStepText.textContent = `校準點 ${calIdx + 1} / ${CAL_PTS.length}：請注視藍色光點`;
-        clearTimeout(calTimer);
-        calTimer = setTimeout(() => {
-          const raw = camTracker.active ? camTracker.rawPoint : pointerNorm;
-          calPairs.push({ target: pt, raw: { ...raw } });
-          calIdx += 1;
-          stepCal();
-        }, 700);
-      }
+        btnToggleGyro.disabled = true;
+        btnToggleGyro.textContent = '啟用中…';
+        gyroChip.textContent = '視角：請求感應器…';
+        const ok = await gyroBridge.enable();
+        btnToggleGyro.disabled = false;
+        if (ok) {
+          gyroActive = true;
+          btnToggleGyro.textContent = '關閉轉角';
+          btnRecenter.disabled = false;
+          gyroChip.textContent = '視角：手機轉角';
+          gyroChip.className = 'chip active';
+          showPrompt('轉角視角已啟用，可按「回正視角」重設基準', 'info');
+        }
+      });
 
-      btnCalibrate.addEventListener('click', startCal);
-      btnCalCancel.addEventListener('click', () => {
-        clearTimeout(calTimer);
-        calLayer.classList.remove('show');
-        phase = 'exploring';
+      btnRecenter.addEventListener('click', () => {
+        if (!gyroActive) return;
+        gyroBridge.recenterBaseline();
+        cam.pitch = 0;
+        audio.beep(440, 0.12, 0.06);
+        showPrompt('視角基準已回正', 'info');
       });
-      comfortSelect.addEventListener('change', (e) => applyComfort(e.target.value));
-      btnToggleCam.addEventListener('click', async () => {
-        const res = await camTracker.toggle();
-        btnToggleCam.textContent = res.ok ? '關閉鏡頭' : '開啟前置鏡頭';
-        sourceChip.textContent = `視線：${res.note}`;
-        if (!res.ok) showPrompt(res.note, 'warning');
-      });
+
       btnDebug.addEventListener('click', () => {
         debugEnabled = !debugEnabled;
         btnDebug.textContent = `Debug：${debugEnabled ? '開' : '關'}`;
       });
-      btnRecenter.addEventListener('click', () => {
-        cam.pitch = 0;
-        gazeCtrl.reset();
-      });
       btnRestart.addEventListener('click', restartLevel);
       btnModalRestart.addEventListener('click', restartLevel);
 
+      const reticlePos = { x: 0, y: 0 };
       let lastNow = performance.now();
-      let lastPoll = 0;
       let prevStage = 'safe';
 
-      async function frame(now) {
+      function frame(now) {
         const dtSec = clamp((now - lastNow) / 1000, 0.001, 0.05);
         const dtMs = dtSec * 1000;
         lastNow = now;
 
-        if (camTracker.active && now - lastPoll > 75) {
-          lastPoll = now;
-          await camTracker.poll();
-        }
-
-        const rawPoint = camTracker.active && camTracker.faceDetected
-          ? calibrator.predict(camTracker.rawPoint)
-          : pointerNorm;
-
-        const gazeSnap = gazeCtrl.step(dtSec, rawPoint, camTracker.active ? camTracker.faceDetected : true);
-
+        let turnSpeedRadPerSec = 0;
         if (phase === 'exploring') {
           const speed = 3.6;
-          const fwdX = -Math.sin(cam.yaw);
-          const fwdZ = -Math.cos(cam.yaw);
-          const rightX = Math.cos(cam.yaw);
-          const rightZ = -Math.sin(cam.yaw);
-
-          const moveForward = -joyVec.y;
-          const moveRight = joyVec.x;
-          const vx = fwdX * moveForward + rightX * moveRight;
-          const vz = fwdZ * moveForward + rightZ * moveRight;
+          const fwdX = -Math.sin(cam.yaw), fwdZ = -Math.cos(cam.yaw);
+          const rightX = Math.cos(cam.yaw), rightZ = -Math.sin(cam.yaw);
+          const vx = fwdX * (-joyVec.y) + rightX * joyVec.x;
+          const vz = fwdZ * (-joyVec.y) + rightZ * joyVec.x;
           const mag = Math.hypot(vx, vz);
           if (mag > 0.05) {
-            const scale = clamp(mag, 0, 1) * speed * dtSec;
-            cam.x = clamp(cam.x + (vx / mag) * scale, -2.05, 6.0);
-            cam.z = clamp(cam.z + (vz / mag) * scale, -35.2, 2.2);
+            const stepMove = clamp(mag, 0, 1) * speed * dtSec;
+            cam.x = clamp(cam.x + (vx / mag) * stepMove, -2.05, 6.0);
+            cam.z = clamp(cam.z + (vz / mag) * stepMove, -35.2, 2.2);
           }
 
-          cam.yaw += gazeSnap.turnVelocity.yawSpeed * dtSec;
-          cam.pitch = clamp(cam.pitch + gazeSnap.turnVelocity.pitchSpeed * dtSec, -1.15, 1.15);
+          if (gyroActive) {
+            const turn = gyroBridge.consumeTurnDelta(comfort);
+            cam.yaw += turn.deltaYawRad;
+            cam.pitch = clamp(cam.pitch + turn.deltaPitchRad, -1.15, 1.15);
+            turnSpeedRadPerSec = Math.hypot(turn.deltaYawRad, turn.deltaPitchRad) / dtSec;
+          }
         }
 
         const { w, h, dpr } = getViewportSize(sceneCanvas);
@@ -1011,17 +1042,18 @@
           return {
             id: p.id,
             screenPos: active ? proj.ndc : { x: 99, y: 99 },
-            hazardRadius: p.hazardRadius,
+            coreRadius: p.coreRadius,
+            outerRadius: p.outerRadius,
             threatMultiplier: p.threatMultiplier,
             active,
           };
         });
 
-        const hazard = hazardSystem.update(dtMs, gazeSnap.filteredPoint, paintingInputs);
+        const hazard = hazardSystem.update(dtMs, reticlePos, paintingInputs, turnSpeedRadPerSec);
         if (hazard.stage !== prevStage) {
           if (hazard.stage === 'danger') {
             audio.beep(175, 0.22, 0.1);
-            showPrompt('危險！快把視線拉離畫作', 'critical');
+            showPrompt('危險！快轉動手機把準星移開畫作', 'critical');
           } else if (hazard.stage === 'caution' && prevStage === 'safe') {
             audio.beep(260, 0.14, 0.06);
           }
@@ -1032,36 +1064,39 @@
           phase = 'petrified_fail';
           audio.beep(95, 0.35, 0.12);
           endTitle.textContent = '已完全石化';
-          endDesc.textContent = '視線停留在詛咒畫作過久，按下「再玩一次」重新挑戰。';
+          endDesc.textContent = '中心準星停留在詛咒畫作過久，按下「再玩一次」重新挑戰。';
           endModal.classList.add('show');
         }
 
         const targetStates = {};
+        let anyInGrace = false;
+        let anyLocked = false;
         for (const item of LEVEL_1.interactables) {
           const tr = trackers.get(item.id);
-          if (item.kind === 'exit_seal' && !keyRuneCollected) {
+          const lockedByPrereq = item.kind === 'exit_seal' && !keyRuneCollected;
+          if (lockedByPrereq) {
             tr.cfg.screenPos = { x: 99, y: 99 };
           } else {
             const proj = projectToScreen(item.pos, cam, cam.yaw, cam.pitch, comfort.fovDegrees, aspect);
             const active = proj.isWithinMargin && proj.distance <= item.maxDistance && phase === 'exploring';
             tr.cfg.screenPos = active ? proj.ndc : { x: 99, y: 99 };
           }
-          targetStates[item.id] = tr.update(dtMs, gazeSnap.filteredPoint);
+          const st = tr.update(dtMs, reticlePos);
+          targetStates[item.id] = st;
+          if (st.inGrace) anyInGrace = true;
+          const distToRet = Math.hypot(reticlePos.x - tr.cfg.screenPos.x, reticlePos.y - tr.cfg.screenPos.y);
+          if (!lockedByPrereq && distToRet <= tr.cfg.hitRadius) anyLocked = true;
         }
 
-        // 繪製明亮清晰的走廊白箱場景
+        // 繪製 3D 走廊白箱
         sceneCtx.clearRect(0, 0, w, h);
         const ceilG = sceneCtx.createLinearGradient(0, 0, 0, h * 0.52);
-        ceilG.addColorStop(0, '#1e293b');
-        ceilG.addColorStop(1, '#334155');
-        sceneCtx.fillStyle = ceilG;
-        sceneCtx.fillRect(0, 0, w, h * 0.52);
+        ceilG.addColorStop(0, '#1e293b'); ceilG.addColorStop(1, '#334155');
+        sceneCtx.fillStyle = ceilG; sceneCtx.fillRect(0, 0, w, h * 0.52);
 
         const flrG = sceneCtx.createLinearGradient(0, h * 0.52, 0, h);
-        flrG.addColorStop(0, '#334155');
-        flrG.addColorStop(1, '#0f172a');
-        sceneCtx.fillStyle = flrG;
-        sceneCtx.fillRect(0, h * 0.52, w, h * 0.48);
+        flrG.addColorStop(0, '#334155'); flrG.addColorStop(1, '#0f172a');
+        sceneCtx.fillStyle = flrG; sceneCtx.fillRect(0, h * 0.52, w, h * 0.48);
 
         const tanHalf = Math.tan(((comfort.fovDegrees * Math.PI) / 180) * 0.5);
         const toPx2D = (vx, vy, depth) => ({
@@ -1069,7 +1104,6 @@
           y: ((-vy / (Math.max(0.2, depth) * tanHalf)) * 0.5 + 0.5) * h,
         });
 
-        // 地面透視導引線
         sceneCtx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
         sceneCtx.lineWidth = 1.5 * dpr;
         for (const gx of [-2.4, -1.2, 0, 1.2, 2.4]) {
@@ -1078,14 +1112,10 @@
           if (pNear.forwardDepth > 0.2 && pFar.forwardDepth > 0.2) {
             const a = toPx2D(pNear.x, pNear.y, pNear.forwardDepth);
             const b = toPx2D(pFar.x, pFar.y, pFar.forwardDepth);
-            sceneCtx.beginPath();
-            sceneCtx.moveTo(a.x, a.y);
-            sceneCtx.lineTo(b.x, b.y);
-            sceneCtx.stroke();
+            sceneCtx.beginPath(); sceneCtx.moveTo(a.x, a.y); sceneCtx.lineTo(b.x, b.y); sceneCtx.stroke();
           }
         }
 
-        // 走廊牆面
         for (const wall of LEVEL_1.walls) {
           const aB = projectToCam({ x: wall.x1, y: 0, z: wall.z1 }, cam, cam.yaw, cam.pitch);
           const bB = projectToCam({ x: wall.x2, y: 0, z: wall.z2 }, cam, cam.yaw, cam.pitch);
@@ -1097,10 +1127,7 @@
           const p3 = toPx2D(bT.x, bT.y, bT.forwardDepth);
           const p4 = toPx2D(aT.x, aT.y, aT.forwardDepth);
           sceneCtx.beginPath();
-          sceneCtx.moveTo(p1.x, p1.y);
-          sceneCtx.lineTo(p2.x, p2.y);
-          sceneCtx.lineTo(p3.x, p3.y);
-          sceneCtx.lineTo(p4.x, p4.y);
+          sceneCtx.moveTo(p1.x, p1.y); sceneCtx.lineTo(p2.x, p2.y); sceneCtx.lineTo(p3.x, p3.y); sceneCtx.lineTo(p4.x, p4.y);
           sceneCtx.closePath();
           sceneCtx.fillStyle = 'rgba(51, 65, 85, 0.85)';
           sceneCtx.fill();
@@ -1109,7 +1136,6 @@
           sceneCtx.stroke();
         }
 
-        // 詛咒畫作
         for (const p of LEVEL_1.paintings) {
           const proj = projectToScreen(p.pos, cam, cam.yaw, cam.pitch, comfort.fovDegrees, aspect);
           if (!proj.isWithinMargin) continue;
@@ -1125,45 +1151,9 @@
           sceneCtx.strokeRect(sx - bw * 0.5, sy - bh * 0.5, bw, bh);
         }
 
-        // 符石與出口石門
-        for (const item of LEVEL_1.interactables) {
-          const proj = projectToScreen(item.pos, cam, cam.yaw, cam.pitch, comfort.fovDegrees, aspect);
-          if (!proj.isWithinMargin) continue;
-          const sx = (proj.ndc.x * 0.5 + 0.5) * w;
-          const sy = (proj.ndc.y * 0.5 + 0.5) * h;
-          const st = targetStates[item.id] || { dwellProgress: 0, completed: false };
-          const locked = item.kind === 'exit_seal' && !keyRuneCollected;
-          const rad = clamp((80 / Math.max(1, proj.distance)) * dpr, 16 * dpr, 85 * dpr);
-
-          sceneCtx.beginPath();
-          sceneCtx.arc(sx, sy, rad, 0, Math.PI * 2);
-          sceneCtx.fillStyle = item.kind === 'key_rune'
-            ? (st.completed ? 'rgba(52, 211, 153, 0.92)' : 'rgba(56, 189, 248, 0.9)')
-            : (doorOpened ? 'rgba(52, 211, 153, 0.92)' : locked ? 'rgba(148, 163, 184, 0.75)' : 'rgba(251, 191, 36, 0.92)');
-          sceneCtx.fill();
-          sceneCtx.strokeStyle = '#ffffff';
-          sceneCtx.lineWidth = 2.5 * dpr;
-          sceneCtx.stroke();
-
-          if (st.dwellProgress > 0 && !st.completed) {
-            sceneCtx.beginPath();
-            sceneCtx.arc(sx, sy, rad + 7 * dpr, -Math.PI * 0.5, -Math.PI * 0.5 + st.dwellProgress * Math.PI * 2);
-            sceneCtx.strokeStyle = '#34d399';
-            sceneCtx.lineWidth = 4 * dpr;
-            sceneCtx.stroke();
-          }
-
-          sceneCtx.font = `${Math.round(13 * dpr)}px sans-serif`;
-          sceneCtx.fillStyle = '#f8fafc';
-          sceneCtx.textAlign = 'center';
-          const label = item.kind === 'key_rune'
-            ? (st.completed ? '符石已啟動' : item.label)
-            : (locked ? '石門（需先充能符石）' : item.label);
-          sceneCtx.fillText(label, sx, sy - rad - 8 * dpr);
-        }
-
         // 2D 疊加層
         overlayCtx.clearRect(0, 0, w, h);
+
         if (hazard.petrificationRatio > 0.35 || hazard.isPetrified) {
           const alpha = hazard.isPetrified ? 0.85 : clamp(((hazard.petrificationRatio - 0.35) / 0.65) * 0.75, 0, 0.75);
           const cx = w * 0.5, cy = h * 0.5;
@@ -1181,21 +1171,68 @@
           overlayCtx.strokeRect(b * 0.5, b * 0.5, Math.max(1, w - b), Math.max(1, h - b));
         }
 
-        if (debugEnabled) {
-          const cx = w * 0.5, cy = h * 0.5;
-          const dzPx = comfort.deadZoneRadius * Math.min(w, h) * 0.5;
+        // 目標本體與充能圓環
+        for (const item of LEVEL_1.interactables) {
+          const lockedByPrereq = item.kind === 'exit_seal' && !keyRuneCollected;
+          if (lockedByPrereq) continue;
+          const proj = projectToScreen(item.pos, cam, cam.yaw, cam.pitch, comfort.fovDegrees, aspect);
+          if (!proj.isWithinMargin) continue;
+          const sx = (proj.ndc.x * 0.5 + 0.5) * w;
+          const sy = (proj.ndc.y * 0.5 + 0.5) * h;
+          const st = targetStates[item.id] || { progress: 0, completed: false, inGrace: false };
+          const baseRadPx = clamp(80 / Math.max(1, proj.distance), 16, 80);
+
+          overlayCtx.save();
           overlayCtx.beginPath();
-          overlayCtx.arc(cx, cy, dzPx, 0, Math.PI * 2);
-          overlayCtx.strokeStyle = 'rgba(250, 204, 21, 0.65)';
-          overlayCtx.lineWidth = 2 * dpr;
+          overlayCtx.arc(sx, sy, baseRadPx * dpr, 0, Math.PI * 2);
+          overlayCtx.fillStyle = item.kind === 'key_rune'
+            ? (st.completed ? 'rgba(52, 211, 153, 0.9)' : 'rgba(56, 189, 248, 0.85)')
+            : (doorOpened ? 'rgba(52, 211, 153, 0.9)' : 'rgba(251, 191, 36, 0.85)');
+          overlayCtx.fill();
+          overlayCtx.lineWidth = 2.5 * dpr;
+          overlayCtx.strokeStyle = '#ffffff';
           overlayCtx.stroke();
 
-          const fx = (gazeSnap.filteredPoint.x * 0.5 + 0.5) * w;
-          const fy = (gazeSnap.filteredPoint.y * 0.5 + 0.5) * h;
-          overlayCtx.beginPath();
-          overlayCtx.arc(fx, fy, 8 * dpr, 0, Math.PI * 2);
-          overlayCtx.fillStyle = 'rgba(52, 211, 153, 0.95)';
-          overlayCtx.fill();
+          overlayCtx.font = `${Math.round(12 * dpr)}px sans-serif`;
+          overlayCtx.fillStyle = '#f8fafc';
+          overlayCtx.textAlign = 'center';
+          overlayCtx.fillText(st.completed ? `${item.label}（完成）` : item.label, sx, sy - baseRadPx * dpr - 14 * dpr);
+          overlayCtx.restore();
+
+          drawTargetDwellRing(overlayCtx, w, h, dpr, sx, sy, baseRadPx, st, lockedByPrereq);
+        }
+
+        // 中心準星與外圍緩衝圈
+        drawCenterReticleAndBuffer(overlayCtx, w, h, dpr, {
+          center: reticlePos,
+          hitRadius: 0.21,
+          underThreat: hazard.underThreat,
+          highestThreatLevel: hazard.highestThreatLevel,
+          inGrace: anyInGrace,
+          lockedOnTarget: anyLocked,
+        });
+
+        // Debug 角度與狀態面板
+        if (debugEnabled) {
+          const fmtA = (v) => (v === null ? '--' : `${v.toFixed(1)}°`);
+          const fmtD = (d) => `${d >= 0 ? '+' : ''}${d.toFixed(2)}°`;
+          const lines = [
+            `Gyro: ${gyroBridge.listening ? (gyroBridge.hasReceivedSample ? 'ACTIVE' : 'WAIT') : 'FALLBACK'}`,
+            `α: ${fmtA(gyroBridge.current.alpha)} (Δ ${fmtD(gyroBridge.delta.dAlpha)})`,
+            `β: ${fmtA(gyroBridge.current.beta)} (Δ ${fmtD(gyroBridge.delta.dBeta)})`,
+            `γ: ${fmtA(gyroBridge.current.gamma)} (Δ ${fmtD(gyroBridge.delta.dGamma)})`,
+            `Pos: (${cam.x.toFixed(1)}, ${cam.z.toFixed(1)}) yaw=${((cam.yaw * 180) / Math.PI).toFixed(0)}°`,
+          ];
+          const boxW = 248 * dpr;
+          const boxH = (16 + lines.length * 16) * dpr;
+          const bx = 12 * dpr, by = 152 * dpr;
+          overlayCtx.save();
+          overlayCtx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+          overlayCtx.fillRect(bx, by, boxW, boxH);
+          overlayCtx.font = `${Math.round(11 * dpr)}px ui-monospace, monospace`;
+          overlayCtx.fillStyle = '#e2e8f0';
+          lines.forEach((ln, idx) => overlayCtx.fillText(ln, bx + 10 * dpr, by + (15 + idx * 16) * dpr));
+          overlayCtx.restore();
         }
 
         const pct = Math.round(hazard.petrification);
